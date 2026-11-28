@@ -356,6 +356,7 @@ document
 
     window.location.href =
       `${apiBase}/auth/microsoft/login?email=${encodeURIComponent(
+        currentUser.email?.microsoft ||
         currentUser.microsoftEmail
       )}`;
 
