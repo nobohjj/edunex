@@ -1532,7 +1532,7 @@ if (
               workbookUrl,
               sessionId,
               accessToken,
-              "/worksheets?$select=id,name,position,visibility"
+              "/worksheets"
             );
             const result = await excelGraphResult(
               response,

@@ -25,6 +25,7 @@ const excelWorkbookSelect = document.getElementById("excel-workbook-select");
 const excelWorksheetSelect = document.getElementById("excel-worksheet-select");
 const excelDataOutput = document.getElementById("excel-data-output");
 const excelSearchResults = document.getElementById("excel-search-results");
+let excelWorksheetsLoadedForWorkbook = "";
 const microsoftThrottleCountdown = document.getElementById(
   "microsoft-throttle-countdown",
 );
@@ -694,7 +695,10 @@ async function postMicrosoftTodo(endpoint, body) {
 
 function updateExcelActionAvailability() {
   const hasWorkbook = Boolean(excelWorkbookSelect?.value);
-  const hasWorksheet = Boolean(excelWorksheetSelect?.value);
+  const worksheetsLoaded =
+    hasWorkbook &&
+    excelWorksheetsLoadedForWorkbook === excelWorkbookSelect.value;
+  const hasWorksheet = worksheetsLoaded && Boolean(excelWorksheetSelect?.value);
 
   const listWorksheetsButton = document.getElementById(
     "excel-list-worksheets",
@@ -703,7 +707,7 @@ function updateExcelActionAvailability() {
     "#excel-create-worksheet-form button[type='submit']",
   );
   if (listWorksheetsButton) listWorksheetsButton.disabled = !hasWorkbook;
-  if (excelWorksheetSelect) excelWorksheetSelect.disabled = !hasWorkbook;
+  if (excelWorksheetSelect) excelWorksheetSelect.disabled = !worksheetsLoaded;
   if (createWorksheetButton) createWorksheetButton.disabled = !hasWorkbook;
 
   [
@@ -774,8 +778,8 @@ async function requestExcel(endpoint, { method = "GET", query, body } = {}) {
 }
 
 async function runExcelAction(button, action) {
-  const wasDisabled = button.disabled;
-  button.disabled = true;
+  const wasDisabled = button?.disabled;
+  if (button) button.disabled = true;
   if (excel365Status) excel365Status.textContent = "Обработва се заявката...";
 
   try {
@@ -785,7 +789,54 @@ async function runExcelAction(button, action) {
       excel365Status.textContent = error.message;
     }
   } finally {
-    button.disabled = wasDisabled;
+    if (button) button.disabled = wasDisabled;
+    updateExcelActionAvailability();
+  }
+}
+
+async function loadExcelWorksheets(workbookId = excelWorkbookSelect?.value) {
+  if (!workbookId) return;
+
+  excelWorksheetsLoadedForWorkbook = "";
+  excelWorksheetSelect.replaceChildren(new Option("Зареждане на листовете...", ""));
+  updateExcelActionAvailability();
+  if (excel365Status) {
+    excel365Status.textContent = "Зареждат се работните листове...";
+  }
+
+  try {
+    const result = await requestExcel("worksheets", {
+      query: { workbookId },
+    });
+    if (excelWorkbookSelect?.value !== workbookId) return;
+
+    const worksheets = Array.isArray(result.worksheets)
+      ? result.worksheets
+      : [];
+    excelWorksheetSelect.replaceChildren(
+      new Option(
+        worksheets.length
+          ? "Избери работен лист"
+          : "Работната книга няма листове",
+        "",
+      ),
+      ...worksheets.map(
+        (worksheet) => new Option(worksheet.name, worksheet.id),
+      ),
+    );
+    excelWorksheetsLoadedForWorkbook = workbookId;
+    if (excel365Status) {
+      excel365Status.textContent =
+        `Заредени работни листове: ${worksheets.length}.`;
+    }
+  } catch (error) {
+    if (excelWorkbookSelect?.value !== workbookId) return;
+    excelWorksheetSelect.replaceChildren(
+      new Option("Грешка при зареждане на листовете", ""),
+    );
+    if (excel365Status) excel365Status.textContent = error.message;
+    throw error;
+  } finally {
     updateExcelActionAvailability();
   }
 }
@@ -903,6 +954,7 @@ document
       excelWorksheetSelect.replaceChildren(
         new Option("Избери работна книга", ""),
       );
+      excelWorksheetsLoadedForWorkbook = "";
       updateExcelActionAvailability();
       excel365Status.textContent = result.truncated
         ? `Намерени работни книги: ${workbooks.length}. Списъкът е ограничен; някои папки или страници не са включени.`
@@ -911,15 +963,23 @@ document
   });
 
 excelWorkbookSelect?.addEventListener("change", () => {
+  excelWorksheetsLoadedForWorkbook = "";
   excelWorksheetSelect.replaceChildren(
     new Option(
       excelWorkbookSelect.value
-        ? "Зареди работните листове"
+        ? "Зареждане на листовете..."
         : "Избери работна книга",
       "",
     ),
   );
   updateExcelActionAvailability();
+  if (excelWorkbookSelect.value) {
+    loadExcelWorksheets().catch((error) => {
+      if (!error.silent && excel365Status) {
+        excel365Status.textContent = error.message;
+      }
+    });
+  }
 });
 
 document
@@ -928,26 +988,7 @@ document
     runExcelAction(event.currentTarget, async () => {
       const workbookId = excelWorkbookSelect?.value;
       if (!workbookId) throw new Error("Първо избери работна книга.");
-      const result = await requestExcel("worksheets", {
-        query: { workbookId },
-      });
-      const worksheets = Array.isArray(result.worksheets)
-        ? result.worksheets
-        : [];
-      excelWorksheetSelect.replaceChildren(
-        new Option(
-          worksheets.length
-            ? "Избери работен лист"
-            : "Работната книга няма листове",
-          "",
-        ),
-        ...worksheets.map(
-          (worksheet) => new Option(worksheet.name, worksheet.id),
-        ),
-      );
-      updateExcelActionAvailability();
-      excel365Status.textContent =
-        `Заредени работни листове: ${worksheets.length}.`;
+      await loadExcelWorksheets(workbookId);
     });
   });
 
@@ -978,18 +1019,7 @@ document
       });
       document.getElementById("excel-new-worksheet-name").value = "";
 
-      const result = await requestExcel("worksheets", {
-        query: { workbookId },
-      });
-      const worksheets = Array.isArray(result.worksheets)
-        ? result.worksheets
-        : [];
-      excelWorksheetSelect.replaceChildren(
-        new Option("Избери работен лист", ""),
-        ...worksheets.map(
-          (worksheet) => new Option(worksheet.name, worksheet.id),
-        ),
-      );
+      await loadExcelWorksheets(workbookId);
       if (createdResult.worksheet?.id) {
         excelWorksheetSelect.value = createdResult.worksheet.id;
       }
