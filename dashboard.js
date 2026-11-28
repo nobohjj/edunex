@@ -28,6 +28,8 @@ const microsoftTodoSubmitButtons = [
   createMicrosoftTaskForm?.querySelector('button[type="submit"]'),
 ].filter(Boolean);
 const microsoftTodoTaskCheckboxes = new Set();
+const microsoftTodoClearButtons = new Set();
+const microsoftTodoPendingClears = new Set();
 const microsoftTodoPendingTaskUpdates = new Set();
 const taskRefreshInterval = 30_000;
 let taskLoadInProgress = false;
@@ -67,6 +69,10 @@ function updateMicrosoftThrottleCountdown() {
     microsoftTodoTaskCheckboxes.forEach((checkbox) => {
       checkbox.disabled = microsoftTodoPendingTaskUpdates.has(checkbox);
     });
+    microsoftTodoClearButtons.forEach((button) => {
+      button.disabled = microsoftTodoPendingClears.has(button);
+    });
+    refreshTasks();
     return;
   }
 
@@ -80,6 +86,9 @@ function updateMicrosoftThrottleCountdown() {
   });
   microsoftTodoTaskCheckboxes.forEach((checkbox) => {
     checkbox.disabled = true;
+  });
+  microsoftTodoClearButtons.forEach((button) => {
+    button.disabled = true;
   });
 }
 
@@ -480,11 +489,61 @@ async function loadTasks() {
     }
 
     microsoftTodoTaskCheckboxes.clear();
+    microsoftTodoClearButtons.clear();
     listsWithTasks.forEach(({ list, tasks }) => {
       const listItem = document.createElement("li");
+      const completedTasks = tasks.filter(
+        (task) => task.status === "completed" && task.id,
+      );
+      const listHeading = document.createElement("div");
       const listName = document.createElement("strong");
+      listHeading.className = "todo-list-heading";
       listName.textContent = list.displayName || "Списък без име";
-      listItem.appendChild(listName);
+      listHeading.appendChild(listName);
+
+      if (completedTasks.length > 0) {
+        const clearButton = document.createElement("button");
+        clearButton.className = "todo-clear-completed";
+        clearButton.type = "button";
+        clearButton.textContent =
+          `Изчисти изпълнените (${completedTasks.length})`;
+        clearButton.disabled = Date.now() < microsoftRetryUntil;
+        microsoftTodoClearButtons.add(clearButton);
+        clearButton.addEventListener("click", async () => {
+          const confirmed = window.confirm(
+            `Това ще изтрие окончателно ${completedTasks.length} изпълнени задачи от списък "${list.displayName || "Списък без име"}" в Microsoft To Do. Продължаване?`,
+          );
+          if (!confirmed) return;
+
+          clearButton.disabled = true;
+          microsoftTodoPendingClears.add(clearButton);
+          try {
+            const currentUser = await currentUserPromise;
+            if (!currentUser?.id) {
+              throw new Error("Профилът няма валиден ID.");
+            }
+
+            for (const task of completedTasks) {
+              await postMicrosoftTodo(
+                "/api/microsoft/todo/tasks/delete",
+                {
+                  userId: currentUser.id,
+                  listId: list.id,
+                  taskId: task.id,
+                },
+              );
+            }
+          } catch (error) {
+            if (!error.silent) alert(error.message);
+          } finally {
+            microsoftTodoPendingClears.delete(clearButton);
+            refreshTasks();
+          }
+        });
+        listHeading.appendChild(clearButton);
+      }
+
+      listItem.appendChild(listHeading);
 
       const taskItems = document.createElement("ul");
       if (tasks.length === 0) {
