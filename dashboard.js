@@ -19,10 +19,22 @@ const createMicrosoftListForm = document.getElementById(
 const createMicrosoftTaskForm = document.getElementById(
   "create-microsoft-task-form",
 );
+const microsoftThrottleCountdown = document.getElementById(
+  "microsoft-throttle-countdown",
+);
+const microsoftRetryUntilKey = "edunexMicrosoftTodoRetryUntil";
+const microsoftTodoSubmitButtons = [
+  createMicrosoftListForm?.querySelector('button[type="submit"]'),
+  createMicrosoftTaskForm?.querySelector('button[type="submit"]'),
+].filter(Boolean);
+const microsoftTodoTaskCheckboxes = new Set();
+const microsoftTodoPendingTaskUpdates = new Set();
 const taskRefreshInterval = 30_000;
 let taskLoadInProgress = false;
 let taskReloadPending = false;
 let preferredMicrosoftListId = "";
+let microsoftRetryUntil = 0;
+let microsoftRetryTimer = null;
 const currentUserPromise = localBackend
   ? fetch("/api/auth/session")
     .then(async (response) => {
@@ -32,6 +44,95 @@ const currentUserPromise = localBackend
     })
     .catch(() => null)
   : Promise.resolve(storedUser);
+
+function updateMicrosoftThrottleCountdown() {
+  const remainingSeconds = Math.ceil(
+    (microsoftRetryUntil - Date.now()) / 1000,
+  );
+
+  if (remainingSeconds <= 0) {
+    microsoftRetryUntil = 0;
+    sessionStorage.removeItem(microsoftRetryUntilKey);
+    if (microsoftRetryTimer !== null) {
+      window.clearInterval(microsoftRetryTimer);
+      microsoftRetryTimer = null;
+    }
+    if (microsoftThrottleCountdown) {
+      microsoftThrottleCountdown.hidden = true;
+      microsoftThrottleCountdown.textContent = "";
+    }
+    microsoftTodoSubmitButtons.forEach((button) => {
+      button.disabled = false;
+    });
+    microsoftTodoTaskCheckboxes.forEach((checkbox) => {
+      checkbox.disabled = microsoftTodoPendingTaskUpdates.has(checkbox);
+    });
+    return;
+  }
+
+  if (microsoftThrottleCountdown) {
+    microsoftThrottleCountdown.textContent =
+      `Microsoft To Do е временно ограничен. Опитай отново след ${remainingSeconds} сек.`;
+    microsoftThrottleCountdown.hidden = false;
+  }
+  microsoftTodoSubmitButtons.forEach((button) => {
+    button.disabled = true;
+  });
+  microsoftTodoTaskCheckboxes.forEach((checkbox) => {
+    checkbox.disabled = true;
+  });
+}
+
+function startMicrosoftThrottleCountdown(seconds) {
+  const duration = Math.max(1, Math.ceil(seconds));
+  microsoftRetryUntil = Date.now() + duration * 1000;
+  sessionStorage.setItem(microsoftRetryUntilKey, String(microsoftRetryUntil));
+  updateMicrosoftThrottleCountdown();
+
+  if (microsoftRetryTimer !== null) {
+    window.clearInterval(microsoftRetryTimer);
+  }
+  microsoftRetryTimer = window.setInterval(
+    updateMicrosoftThrottleCountdown,
+    1000,
+  );
+}
+
+function restoreMicrosoftThrottleCountdown() {
+  const savedRetryUntil = Number(
+    sessionStorage.getItem(microsoftRetryUntilKey),
+  );
+  if (Number.isFinite(savedRetryUntil) && savedRetryUntil > Date.now()) {
+    microsoftRetryUntil = savedRetryUntil;
+    updateMicrosoftThrottleCountdown();
+    microsoftRetryTimer = window.setInterval(
+      updateMicrosoftThrottleCountdown,
+      1000,
+    );
+  } else {
+    sessionStorage.removeItem(microsoftRetryUntilKey);
+  }
+}
+
+function startCountdownFromThrottleResponse(response, result, errorMessage) {
+  const isThrottled =
+    response.status === 429 ||
+    errorMessage.includes("The app or user has been throttled.") ||
+    (typeof result.retryAfterSeconds === "number" &&
+      Number.isFinite(result.retryAfterSeconds));
+
+  if (!isThrottled) return false;
+
+  const retryAfterSeconds = Number(result.retryAfterSeconds);
+  startMicrosoftThrottleCountdown(
+    Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+      ? retryAfterSeconds
+      : 30,
+  );
+  return true;
+}
+
+restoreMicrosoftThrottleCountdown();
 
 currentUserPromise.then((user) => {
   if (!user) {
@@ -60,6 +161,8 @@ currentUserPromise.then((user) => {
 
 function refreshTasks() {
   loadTasks().catch((error) => {
+    if (error.silent) return;
+
     const taskList = document.getElementById("my-tasks");
     if (!taskList) return;
 
@@ -275,6 +378,7 @@ async function loadTasks() {
     document.getElementById("my-tasks");
 
   if (!taskList) return;
+  if (Date.now() < microsoftRetryUntil) return;
   if (taskLoadInProgress) {
     taskReloadPending = true;
     return;
@@ -294,6 +398,22 @@ async function loadTasks() {
     const listsResult = await listsResponse.json();
 
     if (!listsResponse.ok) {
+      const errorMessage =
+        typeof listsResult.error === "string"
+          ? listsResult.error
+          : "Неуспешно зареждане на To Do списъците.";
+      if (
+        startCountdownFromThrottleResponse(
+          listsResponse,
+          listsResult,
+          errorMessage,
+        )
+      ) {
+        const error = new Error(errorMessage);
+        error.silent = true;
+        throw error;
+      }
+
       if (
         listsResponse.status === 404 &&
         listsResult.error === "Няма свързан Microsoft акаунт."
@@ -324,9 +444,24 @@ async function loadTasks() {
         const tasksResult = await tasksResponse.json();
 
         if (!tasksResponse.ok) {
+          const errorMessage =
+            typeof tasksResult.error === "string"
+              ? tasksResult.error
+              : "Неуспешно зареждане на Microsoft To Do задачите.";
+          if (
+            startCountdownFromThrottleResponse(
+              tasksResponse,
+              tasksResult,
+              errorMessage,
+            )
+          ) {
+            const error = new Error(errorMessage);
+            error.silent = true;
+            throw error;
+          }
+
           throw new Error(
-            tasksResult.error ||
-              "Неуспешно зареждане на Microsoft To Do задачите.",
+            errorMessage,
           );
         }
 
@@ -344,6 +479,7 @@ async function loadTasks() {
       content.appendChild(empty);
     }
 
+    microsoftTodoTaskCheckboxes.clear();
     listsWithTasks.forEach(({ list, tasks }) => {
       const listItem = document.createElement("li");
       const listName = document.createElement("strong");
@@ -362,8 +498,55 @@ async function loadTasks() {
             typeof task.title === "string" && task.title.trim()
               ? task.title
               : "Задача без име";
-          taskItem.textContent =
-            task.status === "completed" ? `${title} (Завършена)` : title;
+          const taskLabel = document.createElement("label");
+          const taskCheckbox = document.createElement("input");
+          const taskTitle = document.createElement("span");
+          const isCompleted = task.status === "completed";
+
+          taskLabel.className = "todo-task-row";
+          taskLabel.classList.toggle("is-completed", isCompleted);
+          taskCheckbox.type = "checkbox";
+          taskCheckbox.checked = isCompleted;
+          taskCheckbox.disabled = Date.now() < microsoftRetryUntil;
+          taskTitle.textContent = title;
+          taskLabel.append(taskCheckbox, taskTitle);
+          taskItem.appendChild(taskLabel);
+          microsoftTodoTaskCheckboxes.add(taskCheckbox);
+
+          taskCheckbox.addEventListener("change", async () => {
+            const previousStatus = task.status;
+            const nextStatus = taskCheckbox.checked
+              ? "completed"
+              : "notStarted";
+            taskCheckbox.disabled = true;
+            microsoftTodoPendingTaskUpdates.add(taskCheckbox);
+
+            try {
+              const currentUser = await currentUserPromise;
+              if (!currentUser?.id) {
+                throw new Error("Профилът няма валиден ID.");
+              }
+
+              await postMicrosoftTodo("/api/microsoft/todo/tasks/status", {
+                userId: currentUser.id,
+                listId: list.id,
+                taskId: task.id,
+                status: nextStatus,
+              });
+              task.status = nextStatus;
+              taskLabel.classList.toggle(
+                "is-completed",
+                nextStatus === "completed",
+              );
+            } catch (error) {
+              taskCheckbox.checked = previousStatus === "completed";
+              if (!error.silent) alert(error.message);
+            } finally {
+              microsoftTodoPendingTaskUpdates.delete(taskCheckbox);
+              taskCheckbox.disabled = Date.now() < microsoftRetryUntil;
+            }
+          });
+
           taskItems.appendChild(taskItem);
         });
       }
@@ -421,12 +604,7 @@ async function postMicrosoftTodo(endpoint, body) {
         ? result.error
         : result.error?.message || "Неуспешна заявка към Microsoft To Do.";
 
-    const isThrottled =
-      response.status === 429 ||
-      errorMessage.includes("The app or user has been throttled.");
-
-    if (isThrottled) {
-      window.setTimeout(() => window.location.reload(), 1000);
+    if (startCountdownFromThrottleResponse(response, result, errorMessage)) {
       const error = new Error(errorMessage);
       error.silent = true;
       throw error;
@@ -467,7 +645,7 @@ createMicrosoftListForm?.addEventListener("submit", async (event) => {
   } catch (error) {
     if (!error.silent) alert(error.message);
   } finally {
-    submitButton.disabled = false;
+    submitButton.disabled = Date.now() < microsoftRetryUntil;
   }
 });
 
@@ -502,7 +680,7 @@ createMicrosoftTaskForm?.addEventListener("submit", async (event) => {
   } catch (error) {
     if (!error.silent) alert(error.message);
   } finally {
-    submitButton.disabled = false;
+    submitButton.disabled = Date.now() < microsoftRetryUntil;
   }
 });
 

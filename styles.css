@@ -884,6 +884,39 @@ footer {
   box-shadow: 0 0 0 3px rgba(60, 165, 141, 0.12);
 }
 
+.todo-task-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.todo-task-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #3ca58d;
+}
+
+.todo-task-row.is-completed span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.todo-throttle-status {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #f0d99a;
+  border-radius: 8px;
+  background: #fff9e8;
+  color: #674a1a;
+  font-size: 0.9rem;
+}
+
+.todo-throttle-status[hidden] {
+  display: none !important;
+}
+
 .section-heading {
   display: flex;
   align-items: center;
