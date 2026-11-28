@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EduNex | Dashboard</title>
   <meta name="description" content="Работно пространство на EduNex">
-  <link rel="stylesheet" href="styles.css?v=20261128-1622">
+  <link rel="stylesheet" href="styles.css?v=20261128-1633">
 </head>
 
 <body class="dashboard-page">
@@ -347,6 +347,46 @@
 
             <h3>Моите задачи</h3>
 
+            <div id="microsoft-todo-controls" hidden>
+              <form class="todo-create-form" id="create-microsoft-list-form">
+                <label for="microsoft-list-name">Нов Microsoft To Do списък</label>
+                <div class="todo-create-fields">
+                  <input
+                    id="microsoft-list-name"
+                    name="displayName"
+                    type="text"
+                    maxlength="255"
+                    placeholder="Например: Учебни задачи"
+                    required
+                  >
+                  <button class="btn btn-primary" type="submit">
+                    Създай списък
+                  </button>
+                </div>
+              </form>
+
+              <form class="todo-create-form" id="create-microsoft-task-form">
+                <label for="microsoft-task-list">Списък</label>
+                <select id="microsoft-task-list" name="listId" required>
+                  <option value="">Зареждане на списъците...</option>
+                </select>
+                <label for="microsoft-task-title">Нова задача</label>
+                <div class="todo-create-fields">
+                  <input
+                    id="microsoft-task-title"
+                    name="title"
+                    type="text"
+                    maxlength="255"
+                    placeholder="Въведи задача"
+                    required
+                  >
+                  <button class="btn btn-primary" type="submit">
+                    Добави задача
+                  </button>
+                </div>
+              </form>
+            </div>
+
             <ul id="my-tasks">
               <li>Зареждане...</li>
             </ul>
@@ -575,7 +615,7 @@
 
   </div>
 
-  <script src="dashboard.js?v=20261128-1622"></script>
+  <script src="dashboard.js?v=20261128-1633"></script>
 
 </body>
 

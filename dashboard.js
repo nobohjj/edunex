@@ -7,8 +7,22 @@ const connectMicrosoftBtn = document.getElementById("connect-microsoft-btn");
 const microsoftConnectControls = document.getElementById(
   "microsoft-connect-controls",
 );
+const microsoftTodoControls = document.getElementById(
+  "microsoft-todo-controls",
+);
+const microsoftTaskListSelect = document.getElementById(
+  "microsoft-task-list",
+);
+const createMicrosoftListForm = document.getElementById(
+  "create-microsoft-list-form",
+);
+const createMicrosoftTaskForm = document.getElementById(
+  "create-microsoft-task-form",
+);
 const taskRefreshInterval = 30_000;
 let taskLoadInProgress = false;
+let taskReloadPending = false;
+let preferredMicrosoftListId = "";
 const currentUserPromise = localBackend
   ? fetch("/api/auth/session")
     .then(async (response) => {
@@ -260,7 +274,11 @@ async function loadTasks() {
   const taskList =
     document.getElementById("my-tasks");
 
-  if (!taskList || taskLoadInProgress) return;
+  if (!taskList) return;
+  if (taskLoadInProgress) {
+    taskReloadPending = true;
+    return;
+  }
 
   const currentUser =
     await currentUserPromise;
@@ -281,6 +299,7 @@ async function loadTasks() {
         listsResult.error === "Няма свързан Microsoft акаунт."
       ) {
         if (microsoftConnectControls) microsoftConnectControls.hidden = false;
+        if (microsoftTodoControls) microsoftTodoControls.hidden = true;
         const message = document.createElement("li");
         message.textContent = listsResult.error;
         taskList.replaceChildren(message);
@@ -293,8 +312,10 @@ async function loadTasks() {
     }
 
     if (microsoftConnectControls) microsoftConnectControls.hidden = true;
+    if (microsoftTodoControls) microsoftTodoControls.hidden = false;
 
     const lists = Array.isArray(listsResult.lists) ? listsResult.lists : [];
+    updateMicrosoftTaskListSelect(lists);
     const listsWithTasks = await Promise.all(
       lists.map(async (list) => {
         const tasksResponse = await fetch(
@@ -354,8 +375,120 @@ async function loadTasks() {
     taskList.replaceChildren(content);
   } finally {
     taskLoadInProgress = false;
+    if (taskReloadPending) {
+      taskReloadPending = false;
+      await loadTasks();
+    }
   }
 }
+
+function updateMicrosoftTaskListSelect(lists) {
+  if (!microsoftTaskListSelect) return;
+
+  const selectedListId =
+    preferredMicrosoftListId || microsoftTaskListSelect.value;
+  microsoftTaskListSelect.replaceChildren(
+    new Option(
+      lists.length ? "Избери списък" : "Създай списък, за да добавиш задача",
+      "",
+    ),
+    ...lists.map((list) => new Option(list.displayName, list.id)),
+  );
+
+  if (lists.some((list) => list.id === selectedListId)) {
+    microsoftTaskListSelect.value = selectedListId;
+  } else if (lists.length) {
+    microsoftTaskListSelect.value = lists[0].id;
+  }
+
+  microsoftTaskListSelect.disabled = lists.length === 0;
+  preferredMicrosoftListId = microsoftTaskListSelect.value;
+}
+
+async function postMicrosoftTodo(endpoint, body) {
+  const response = await fetch(`${apiBase}${endpoint}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || "Неуспешна заявка към Microsoft To Do.");
+  }
+
+  return result;
+}
+
+createMicrosoftListForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const currentUser = await currentUserPromise;
+  const name = document
+    .getElementById("microsoft-list-name")
+    .value.trim();
+  const submitButton = createMicrosoftListForm.querySelector(
+    'button[type="submit"]',
+  );
+
+  if (!currentUser?.id) {
+    alert("Профилът няма валиден ID. Излезте и влезте отново.");
+    return;
+  }
+  if (!name) return;
+
+  submitButton.disabled = true;
+  try {
+    const result = await postMicrosoftTodo("/api/microsoft/todo/lists", {
+      userId: currentUser.id,
+      displayName: name,
+    });
+    preferredMicrosoftListId = result.list?.id || "";
+    createMicrosoftListForm.reset();
+    await loadTasks();
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+createMicrosoftTaskForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const currentUser = await currentUserPromise;
+  const listId = microsoftTaskListSelect?.value;
+  const title = document
+    .getElementById("microsoft-task-title")
+    .value.trim();
+  const submitButton = createMicrosoftTaskForm.querySelector(
+    'button[type="submit"]',
+  );
+
+  if (!currentUser?.id) {
+    alert("Профилът няма валиден ID. Излезте и влезте отново.");
+    return;
+  }
+  if (!listId || !title) return;
+
+  submitButton.disabled = true;
+  try {
+    await postMicrosoftTodo("/api/microsoft/todo/tasks", {
+      userId: currentUser.id,
+      listId,
+      title,
+    });
+    createMicrosoftTaskForm.reset();
+    preferredMicrosoftListId = listId;
+    await loadTasks();
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 
 const logoutBtn =
   document.getElementById(
