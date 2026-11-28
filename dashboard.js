@@ -233,6 +233,10 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
       selectedSection.hidden = false;
     }
 
+    if (sectionName === "documents") {
+      document.getElementById("excel-list-workbooks")?.click();
+    }
+
   });
 
 });
