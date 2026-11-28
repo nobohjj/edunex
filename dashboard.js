@@ -703,6 +703,7 @@ function updateExcelActionAvailability() {
     "#excel-create-worksheet-form button[type='submit']",
   );
   if (listWorksheetsButton) listWorksheetsButton.disabled = !hasWorkbook;
+  if (excelWorksheetSelect) excelWorksheetSelect.disabled = !hasWorkbook;
   if (createWorksheetButton) createWorksheetButton.disabled = !hasWorkbook;
 
   [
