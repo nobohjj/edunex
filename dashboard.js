@@ -3,6 +3,9 @@ const localBackend = ["localhost", "127.0.0.1"].includes(
 );
 const apiBase = "https://edunex-api.drilskib.workers.dev";
 const storedUser = JSON.parse(localStorage.getItem("edunexUser") || "null");
+const connectMicrosoftBtn = document.getElementById("connect-microsoft-btn");
+const taskRefreshInterval = 30_000;
+let taskLoadInProgress = false;
 const currentUserPromise = localBackend
   ? fetch("/api/auth/session")
     .then(async (response) => {
@@ -29,9 +32,25 @@ currentUserPromise.then((user) => {
 
 currentUserPromise.then((user) => {
   if (user) {
-    loadTasks().catch((error) => alert(error.message));
+    refreshTasks();
+    window.setInterval(() => {
+      if (!document.hidden) {
+        refreshTasks();
+      }
+    }, taskRefreshInterval);
   }
 });
+
+function refreshTasks() {
+  loadTasks().catch((error) => {
+    const taskList = document.getElementById("my-tasks");
+    if (!taskList) return;
+
+    const message = document.createElement("li");
+    message.textContent = error.message;
+    taskList.replaceChildren(message);
+  });
+}
 
 const sections = {
   home: document.getElementById("home-section"),
@@ -235,63 +254,104 @@ document
   });
 
 async function loadTasks() {
-
   const taskList =
     document.getElementById("my-tasks");
 
-  if (!taskList) return;
+  if (!taskList || taskLoadInProgress) return;
 
   const currentUser =
     await currentUserPromise;
 
   if (!currentUser) return;
 
-  const listsResponse =
-    await fetch(
-      `${apiBase}/api/microsoft/todo/lists?userId=${encodeURIComponent(currentUser.id)}`
+  taskLoadInProgress = true;
+  try {
+    const userId = encodeURIComponent(currentUser.id);
+    const listsResponse = await fetch(
+      `${apiBase}/api/microsoft/todo/lists?userId=${userId}`,
+    );
+    const listsResult = await listsResponse.json();
+
+    if (!listsResponse.ok) {
+      if (
+        listsResponse.status === 404 &&
+        listsResult.error === "Няма свързан Microsoft акаунт."
+      ) {
+        if (connectMicrosoftBtn) connectMicrosoftBtn.hidden = false;
+        const message = document.createElement("li");
+        message.textContent = listsResult.error;
+        taskList.replaceChildren(message);
+        return;
+      }
+
+      throw new Error(
+        listsResult.error || "Неуспешно зареждане на To Do списъците.",
+      );
+    }
+
+    if (connectMicrosoftBtn) connectMicrosoftBtn.hidden = true;
+
+    const lists = Array.isArray(listsResult.lists) ? listsResult.lists : [];
+    const listsWithTasks = await Promise.all(
+      lists.map(async (list) => {
+        const tasksResponse = await fetch(
+          `${apiBase}/api/microsoft/todo/tasks?userId=${userId}&listId=${encodeURIComponent(list.id)}`,
+        );
+        const tasksResult = await tasksResponse.json();
+
+        if (!tasksResponse.ok) {
+          throw new Error(
+            tasksResult.error ||
+              "Неуспешно зареждане на Microsoft To Do задачите.",
+          );
+        }
+
+        return {
+          list,
+          tasks: Array.isArray(tasksResult.tasks) ? tasksResult.tasks : [],
+        };
+      }),
     );
 
-  const listsResult =
-    await listsResponse.json();
+    const content = document.createDocumentFragment();
+    if (listsWithTasks.length === 0) {
+      const empty = document.createElement("li");
+      empty.textContent = "Няма списъци в Microsoft To Do.";
+      content.appendChild(empty);
+    }
 
-  if (!listsResponse.ok) {
-    throw new Error(
-      listsResult.error ||
-      "Неуспешно зареждане на To Do списъците."
-    );
+    listsWithTasks.forEach(({ list, tasks }) => {
+      const listItem = document.createElement("li");
+      const listName = document.createElement("strong");
+      listName.textContent = list.displayName || "Списък без име";
+      listItem.appendChild(listName);
+
+      const taskItems = document.createElement("ul");
+      if (tasks.length === 0) {
+        const empty = document.createElement("li");
+        empty.textContent = "Няма задачи в този списък.";
+        taskItems.appendChild(empty);
+      } else {
+        tasks.forEach((task) => {
+          const taskItem = document.createElement("li");
+          const title =
+            typeof task.title === "string" && task.title.trim()
+              ? task.title
+              : "Задача без име";
+          taskItem.textContent =
+            task.status === "completed" ? `${title} (Завършена)` : title;
+          taskItems.appendChild(taskItem);
+        });
+      }
+
+      listItem.appendChild(taskItems);
+      content.appendChild(listItem);
+    });
+
+    taskList.replaceChildren(content);
+  } finally {
+    taskLoadInProgress = false;
   }
-
-  taskList.replaceChildren();
-
-  if (
-    !listsResult.lists ||
-    listsResult.lists.length === 0
-  ) {
-
-    const empty =
-      document.createElement("li");
-
-    empty.textContent =
-      "Няма списъци в Microsoft To Do.";
-
-    taskList.appendChild(empty);
-
-    return;
-
-  }
-
-  listsResult.lists.forEach((list) => {
-
-    const item =
-      document.createElement("li");
-
-    item.textContent =
-      list.displayName;
-
-    taskList.appendChild(item);
-
-  });
-
 }
 
 const logoutBtn =
@@ -343,42 +403,19 @@ document.getElementById("delete-account-btn")?.addEventListener("click", async (
   }
 });
 
-document
-  .getElementById("connect-microsoft-btn")
-  ?.addEventListener("click", async () => {
+connectMicrosoftBtn?.addEventListener("click", async () => {
+  const currentUser = await currentUserPromise;
+  if (!currentUser) return;
 
-    const currentUser =
-      await currentUserPromise;
+  const microsoftEmail =
+    currentUser.email?.microsoft || currentUser.microsoftEmail;
+  if (!microsoftEmail) {
+    alert("Не е намерен Microsoft имейлът за този потребител.");
+    return;
+  }
 
-    if (!currentUser) {
-      return;
-    }
-
-    window.location.href =
-      `${apiBase}/auth/microsoft/login?email=${encodeURIComponent(
-        currentUser.email?.microsoft ||
-        currentUser.microsoftEmail
-      )}`;
-
-  });
-
-document
-  .getElementById("connect-microsoft-btn")
-  ?.addEventListener("click", async () => {
-
-    const currentUser =
-      await currentUserPromise;
-
-    alert(JSON.stringify(currentUser));
-
-  });
-const connectMicrosoftBtn =
-  document.getElementById(
-    "connect-microsoft-btn"
-  );
-
-alert(
-  connectMicrosoftBtn
-    ? "Button found"
-    : "Button NOT found"
-);
+  window.location.href =
+    `${apiBase}/auth/microsoft/login?email=${encodeURIComponent(
+      microsoftEmail,
+    )}`;
+});
