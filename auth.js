@@ -90,6 +90,8 @@ async function submitAuth(endpoint, body) {
           name: body.name,
           role: body.role,
           email: body.email || body.googleEmail || body.microsoftEmail,
+          googleEmail: body.googleEmail,
+          microsoftEmail: body.microsoftEmail,
         }
         : null);
     if (user) {
