@@ -26,6 +26,17 @@ const excelWorksheetSelect = document.getElementById("excel-worksheet-select");
 const excelDataOutput = document.getElementById("excel-data-output");
 const excelSearchResults = document.getElementById("excel-search-results");
 let excelWorksheetsLoadedForWorkbook = "";
+const outlookMailStatus = document.getElementById("outlook-mail-status");
+const outlookMessagesList = document.getElementById("outlook-messages-list");
+const outlookMessageDetail = document.getElementById("outlook-message-detail");
+const outlookCalendarStatus = document.getElementById("outlook-calendar-status");
+const outlookCalendarSelect = document.getElementById("outlook-calendar-select");
+const outlookEventsList = document.getElementById("outlook-events-list");
+const outlookEventDetail = document.getElementById("outlook-event-detail");
+const outlookCalendarGroups = document.getElementById("outlook-calendar-groups");
+let selectedOutlookDraftId = "";
+let selectedCalendarEventId = "";
+let selectedCalendarEventCalendarId = "";
 const microsoftThrottleCountdown = document.getElementById(
   "microsoft-throttle-countdown",
 );
@@ -236,6 +247,12 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
 
     if (sectionName === "documents") {
       document.getElementById("excel-list-workbooks")?.click();
+    }
+    if (sectionName === "communication") {
+      loadOutlookMessages().catch(() => {});
+    }
+    if (sectionName === "calendar") {
+      loadOutlookCalendarData().catch(() => {});
     }
 
   });
@@ -1123,6 +1140,617 @@ document.getElementById("excel-search-data")?.addEventListener("click", (event) 
       }.`;
   });
 });
+
+async function requestMicrosoftFeature(endpoint, { method = "GET", query, body } = {}) {
+  if (Date.now() < microsoftRetryUntil) {
+    throw new Error("Изчакай да изтече таймерът за ограничение на Microsoft 365.");
+  }
+
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    throw new Error("Профилът няма валиден ID. Влез отново.");
+  }
+
+  const params = new URLSearchParams({
+    userId: currentUser.id,
+    ...(query || {}),
+  });
+  const response = await fetch(`${apiBase}${endpoint}?${params.toString()}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body
+      ? JSON.stringify({ ...body, userId: currentUser.id })
+      : undefined,
+  });
+  const result = await response.json();
+
+  if (!response.ok) {
+    const message =
+      typeof result.error === "string"
+        ? result.error
+        : "Неуспешна заявка към Microsoft 365.";
+    if (startCountdownFromThrottleResponse(response, result, message)) {
+      const error = new Error(message);
+      error.silent = true;
+      throw error;
+    }
+    const detail = [
+      result.graphCode ? `Код: ${result.graphCode}` : "",
+      result.graphStatus ? `HTTP ${result.graphStatus}` : "",
+      result.requestId ? `Request ID: ${result.requestId}` : "",
+    ].filter(Boolean);
+    throw new Error(detail.length ? `${message} (${detail.join(", ")})` : message);
+  }
+
+  return result;
+}
+
+async function runMicrosoftFeature(statusElement, button, action) {
+  const wasDisabled = button?.disabled;
+  if (button) button.disabled = true;
+  if (statusElement) statusElement.textContent = "Обработва се заявката...";
+  try {
+    await action();
+  } catch (error) {
+    if (!error.silent && statusElement) statusElement.textContent = error.message;
+  } finally {
+    if (button) button.disabled = wasDisabled;
+  }
+}
+
+function createMicrosoftButton(label, action, attributes = {}) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = attributes.className || "btn btn-secondary";
+  button.textContent = label;
+  button.dataset.action = action;
+  if (attributes.id) button.dataset.id = attributes.id;
+  if (attributes.value) button.dataset.value = attributes.value;
+  return button;
+}
+
+function getMicrosoftDateTime(value) {
+  if (!value) return "";
+  const dateTime = typeof value === "object" ? value.dateTime : value;
+  return typeof dateTime === "string" &&
+    !/(?:Z|[+-]\d{2}:\d{2})$/i.test(dateTime)
+    ? `${dateTime}Z`
+    : dateTime;
+}
+
+function formatMicrosoftDate(value) {
+  if (!value) return "";
+  const date = new Date(getMicrosoftDateTime(value));
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleString("bg-BG");
+}
+
+function getLocalDateTimeValue(date) {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return localDate.toISOString().slice(0, 16);
+}
+
+function getOutlookCalendarRange() {
+  const start = document.getElementById("outlook-events-start").value;
+  const end = document.getElementById("outlook-events-end").value;
+  if (!start || !end || new Date(end) <= new Date(start)) {
+    throw new Error("Избери валиден начален и краен час.");
+  }
+  return {
+    startDateTime: new Date(start).toISOString(),
+    endDateTime: new Date(end).toISOString(),
+  };
+}
+
+async function loadOutlookMessages() {
+  return runMicrosoftFeature(outlookMailStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/outlook/messages");
+    renderOutlookMessages(result.messages || [], false);
+    if (outlookMailStatus) {
+      outlookMailStatus.textContent = `Заредени имейли: ${(result.messages || []).length}.`;
+    }
+  });
+}
+
+async function loadOutlookDrafts() {
+  return runMicrosoftFeature(outlookMailStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/outlook/drafts");
+    renderOutlookMessages(result.drafts || [], true);
+    if (outlookMailStatus) {
+      outlookMailStatus.textContent = `Заредени чернови: ${(result.drafts || []).length}.`;
+    }
+  });
+}
+
+function renderOutlookMessages(messages, drafts) {
+  outlookMessagesList.replaceChildren();
+  outlookMessageDetail.hidden = true;
+  if (!messages.length) {
+    const empty = document.createElement("li");
+    empty.textContent = drafts ? "Няма чернови." : "Няма имейли във входящата кутия.";
+    outlookMessagesList.appendChild(empty);
+    return;
+  }
+
+  messages.forEach((message) => {
+    const item = document.createElement("li");
+    const summary = document.createElement("div");
+    const subject = document.createElement("strong");
+    subject.textContent = message.subject || "(без тема)";
+    const sender = document.createElement("span");
+    sender.textContent = drafts
+      ? (message.toRecipients || [])
+          .map((recipient) => recipient.emailAddress?.address)
+          .filter(Boolean)
+          .join(", ") || "Чернова"
+      : message.from?.emailAddress?.address || "Неизвестен подател";
+    const date = document.createElement("small");
+    date.textContent = formatMicrosoftDate(
+      drafts ? message.lastModifiedDateTime : message.receivedDateTime,
+    );
+    summary.append(subject, document.createElement("br"), sender, document.createElement("br"), date);
+    item.appendChild(summary);
+    const actions = document.createElement("div");
+    actions.className = "m365-action-row";
+
+    if (drafts) {
+      actions.append(
+        createMicrosoftButton("Избери чернова", "select-draft", { id: message.id }),
+        createMicrosoftButton("Изпрати", "send-draft", { id: message.id }),
+      );
+    } else {
+      actions.append(
+        createMicrosoftButton("Отвори", "open-message", { id: message.id }),
+        createMicrosoftButton(
+          message.flag?.flagStatus === "flagged" ? "Премахни флаг" : "Флаг",
+          "flag-message",
+          { id: message.id, value: String(message.flag?.flagStatus !== "flagged") },
+        ),
+        createMicrosoftButton(
+          message.importance === "high" ? "Без приоритет" : "Приоритет",
+          "prioritize-message",
+          { id: message.id, value: String(message.importance !== "high") },
+        ),
+        createMicrosoftButton("Изтрий", "delete-message", { id: message.id }),
+      );
+    }
+    item.appendChild(actions);
+    outlookMessagesList.appendChild(item);
+  });
+}
+
+function renderOutlookMessage(message) {
+  outlookMessageDetail.replaceChildren();
+  outlookMessageDetail.hidden = false;
+  const heading = document.createElement("h4");
+  heading.textContent = message.subject || "(без тема)";
+  const sender = document.createElement("p");
+  sender.textContent = `От: ${message.from?.emailAddress?.address || "неизвестен подател"}`;
+  const body = document.createElement("p");
+  const content = message.body?.content || message.bodyPreview || "";
+  body.textContent = message.body?.contentType === "html"
+    ? new DOMParser().parseFromString(content, "text/html").body.textContent
+    : content;
+  outlookMessageDetail.append(heading, sender, body);
+
+  (message.attachments || []).forEach((attachment) => {
+    if (attachment.isInline) return;
+    outlookMessageDetail.appendChild(
+      createMicrosoftButton(
+        `Изтегли: ${attachment.name || "прикачен файл"}`,
+        "download-attachment",
+        { id: message.id, value: attachment.id },
+      ),
+    );
+  });
+}
+
+async function downloadOutlookAttachment(messageId, attachmentId) {
+  const result = await requestMicrosoftFeature("/api/microsoft/outlook/attachment", {
+    query: { messageId, attachmentId },
+  });
+  const binary = atob(result.contentBytes);
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const blob = new Blob([bytes], { type: result.contentType });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = result.name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+outlookMessageDetail?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action='download-attachment']");
+  if (!button) return;
+  await runMicrosoftFeature(outlookMailStatus, button, () =>
+    downloadOutlookAttachment(button.dataset.id, button.dataset.value),
+  );
+});
+
+document.getElementById("outlook-list-messages")?.addEventListener("click", loadOutlookMessages);
+document.getElementById("outlook-list-drafts")?.addEventListener("click", loadOutlookDrafts);
+
+outlookMessagesList?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  const { action, id, value } = button.dataset;
+  await runMicrosoftFeature(outlookMailStatus, button, async () => {
+    if (action === "open-message") {
+      const result = await requestMicrosoftFeature("/api/microsoft/outlook/message", {
+        query: { messageId: id },
+      });
+      renderOutlookMessage(result.message);
+    } else if (action === "select-draft") {
+      selectedOutlookDraftId = id;
+      document.getElementById("outlook-selected-draft").textContent =
+        "Избрана чернова. Можеш да добавиш прикачен файл.";
+      document.getElementById("outlook-add-draft-attachment").disabled = false;
+    } else if (action === "send-draft") {
+      if (!window.confirm("Изпрати ли избраната чернова?")) return;
+      await requestMicrosoftFeature("/api/microsoft/outlook/drafts/send", {
+        method: "POST",
+        body: { messageId: id },
+      });
+      await loadOutlookDrafts();
+    } else if (action === "flag-message" || action === "prioritize-message") {
+      const endpoint = action === "flag-message"
+        ? "/api/microsoft/outlook/messages/flag"
+        : "/api/microsoft/outlook/messages/priority";
+      const field = action === "flag-message" ? "flagged" : "prioritized";
+      await requestMicrosoftFeature(endpoint, {
+        method: "POST",
+        body: { messageId: id, [field]: value === "true" },
+      });
+      await loadOutlookMessages();
+    } else if (action === "delete-message") {
+      if (!window.confirm("Изтрий този имейл?")) return;
+      await requestMicrosoftFeature("/api/microsoft/outlook/message", {
+        method: "DELETE",
+        query: { messageId: id },
+      });
+      await loadOutlookMessages();
+    } else if (action === "download-attachment") {
+      await downloadOutlookAttachment(id, value);
+    }
+  });
+});
+
+function getOutlookRecipients() {
+  return document
+    .getElementById("outlook-compose-to")
+    .value.split(",")
+    .map((address) => address.trim())
+    .filter(Boolean);
+}
+
+function getOutlookComposeBody() {
+  return {
+    to: getOutlookRecipients(),
+    subject: document.getElementById("outlook-compose-subject").value.trim(),
+    body: document.getElementById("outlook-compose-body").value,
+  };
+}
+
+document.getElementById("outlook-compose-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  runMicrosoftFeature(outlookMailStatus, button, async () => {
+    await requestMicrosoftFeature("/api/microsoft/outlook/send", {
+      method: "POST",
+      body: getOutlookComposeBody(),
+    });
+    form.reset();
+    outlookMailStatus.textContent = "Имейлът е изпратен.";
+  });
+});
+
+document.getElementById("outlook-save-draft")?.addEventListener("click", (event) => {
+  runMicrosoftFeature(outlookMailStatus, event.currentTarget, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/outlook/drafts", {
+      method: "POST",
+      body: getOutlookComposeBody(),
+    });
+    document.getElementById("outlook-compose-form").reset();
+    selectedOutlookDraftId = result.draft?.id || "";
+    document.getElementById("outlook-add-draft-attachment").disabled = !selectedOutlookDraftId;
+    document.getElementById("outlook-selected-draft").textContent =
+      selectedOutlookDraftId ? "Черновата е избрана за прикачване на файл." : "Черновата е запазена.";
+    outlookMailStatus.textContent = "Черновата е запазена.";
+    await loadOutlookDrafts();
+  });
+});
+
+document.getElementById("outlook-add-draft-attachment")?.addEventListener("click", (event) => {
+  runMicrosoftFeature(outlookMailStatus, event.currentTarget, async () => {
+    const file = document.getElementById("outlook-draft-attachment-file").files[0];
+    if (!selectedOutlookDraftId || !file) {
+      throw new Error("Избери чернова и файл.");
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      throw new Error("Размерът на файла трябва да е до 3 MB.");
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    await requestMicrosoftFeature("/api/microsoft/outlook/drafts/attachment", {
+      method: "POST",
+      body: {
+        messageId: selectedOutlookDraftId,
+        name: file.name,
+        contentType: file.type || "application/octet-stream",
+        contentBytes: btoa(binary),
+      },
+    });
+    outlookMailStatus.textContent = `Файлът „${file.name}“ е добавен към черновата.`;
+  });
+});
+
+function setDefaultOutlookDateRanges() {
+  const now = new Date();
+  const rangeStart = new Date(now);
+  rangeStart.setHours(0, 0, 0, 0);
+  const rangeEnd = new Date(rangeStart);
+  rangeEnd.setDate(rangeEnd.getDate() + 7);
+  document.getElementById("outlook-events-start").value = getLocalDateTimeValue(rangeStart);
+  document.getElementById("outlook-events-end").value = getLocalDateTimeValue(rangeEnd);
+  const eventStart = new Date(now);
+  eventStart.setMinutes(Math.ceil(eventStart.getMinutes() / 30) * 30, 0, 0);
+  const eventEnd = new Date(eventStart.getTime() + 60 * 60 * 1000);
+  document.getElementById("outlook-event-start").value = getLocalDateTimeValue(eventStart);
+  document.getElementById("outlook-event-end").value = getLocalDateTimeValue(eventEnd);
+  document.getElementById("outlook-schedule-start").value = getLocalDateTimeValue(rangeStart);
+  document.getElementById("outlook-schedule-end").value = getLocalDateTimeValue(rangeEnd);
+}
+
+async function loadOutlookCalendarData() {
+  return runMicrosoftFeature(outlookCalendarStatus, null, async () => {
+    const [groupsResult, calendarsResult] = await Promise.all([
+      requestMicrosoftFeature("/api/microsoft/calendar/groups"),
+      requestMicrosoftFeature("/api/microsoft/calendar/calendars"),
+    ]);
+    outlookCalendarGroups.replaceChildren();
+    (groupsResult.groups || []).forEach((group) => {
+      const item = document.createElement("li");
+      item.append(
+        document.createTextNode(group.name || "Календарна група "),
+        createMicrosoftButton("Покажи календари", "list-group-calendars", { id: group.id }),
+      );
+      outlookCalendarGroups.appendChild(item);
+    });
+    if (!groupsResult.groups?.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "Няма календарни групи.";
+      outlookCalendarGroups.appendChild(empty);
+    }
+    renderOutlookCalendars(calendarsResult.calendars || []);
+    await loadOutlookEvents();
+    outlookCalendarStatus.textContent = `Заредени групи: ${(groupsResult.groups || []).length}; календари: ${(calendarsResult.calendars || []).length}.`;
+  });
+}
+
+function renderOutlookCalendars(calendars) {
+  outlookCalendarSelect.replaceChildren(
+    new Option("Основен календар", ""),
+    ...calendars.map((calendar) => new Option(calendar.name || "Календар", calendar.id)),
+  );
+}
+
+async function loadOutlookEvents(searchQuery = "") {
+  const range = getOutlookCalendarRange();
+  const result = await requestMicrosoftFeature(
+    searchQuery
+      ? "/api/microsoft/calendar/events/search"
+      : "/api/microsoft/calendar/events",
+    {
+      query: {
+        ...range,
+        calendarId: outlookCalendarSelect.value,
+        ...(searchQuery ? { query: searchQuery } : {}),
+      },
+    },
+  );
+  renderOutlookEvents(result.events || []);
+  if (outlookCalendarStatus) {
+    outlookCalendarStatus.textContent =
+      `Заредени събития: ${(result.events || []).length}${result.truncated ? " (резултатите са ограничени)" : ""}.`;
+  }
+}
+
+function renderOutlookEvents(events) {
+  outlookEventsList.replaceChildren();
+  if (!events.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "Няма събития за избрания период.";
+    outlookEventsList.appendChild(empty);
+    return;
+  }
+  events.forEach((event) => {
+    const item = document.createElement("li");
+    const summary = document.createElement("span");
+    summary.textContent =
+      `${formatMicrosoftDate(event.start?.dateTime)} — ${event.subject || "(без заглавие)"}`;
+    item.append(summary, createMicrosoftButton("Отвори / редактирай", "get-event", { id: event.id }));
+    outlookEventsList.appendChild(item);
+  });
+}
+
+function setOutlookEventForm(event) {
+  selectedCalendarEventId = event?.id || "";
+  if (!selectedCalendarEventId) selectedCalendarEventCalendarId = "";
+  document.getElementById("outlook-event-form-title").textContent =
+    selectedCalendarEventId ? "Редактирай събитие" : "Създай събитие";
+  document.getElementById("outlook-save-event").textContent =
+    selectedCalendarEventId ? "Запази промените" : "Създай събитие";
+  document.getElementById("outlook-cancel-event-edit").hidden = !selectedCalendarEventId;
+  document.getElementById("outlook-delete-event").hidden = !selectedCalendarEventId;
+  document.getElementById("outlook-event-subject").value = event?.subject || "";
+  document.getElementById("outlook-event-start").value = event?.start?.dateTime
+    ? getLocalDateTimeValue(new Date(getMicrosoftDateTime(event.start)))
+    : document.getElementById("outlook-event-start").value;
+  document.getElementById("outlook-event-end").value = event?.end?.dateTime
+    ? getLocalDateTimeValue(new Date(getMicrosoftDateTime(event.end)))
+    : document.getElementById("outlook-event-end").value;
+  document.getElementById("outlook-event-location").value = event?.location?.displayName || "";
+  document.getElementById("outlook-event-body").value = event?.body?.content || "";
+}
+
+outlookCalendarGroups?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action='list-group-calendars']");
+  if (!button) return;
+  await runMicrosoftFeature(outlookCalendarStatus, button, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/calendar/calendars", {
+      query: { groupId: button.dataset.id },
+    });
+    renderOutlookCalendars(result.calendars || []);
+    outlookCalendarStatus.textContent = `Заредени календари в групата: ${(result.calendars || []).length}.`;
+  });
+});
+
+document.getElementById("outlook-list-calendar-groups")?.addEventListener("click", () =>
+  runMicrosoftFeature(outlookCalendarStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/calendar/groups");
+    outlookCalendarGroups.replaceChildren();
+    (result.groups || []).forEach((group) => {
+      const item = document.createElement("li");
+      item.append(
+        document.createTextNode(group.name || "Календарна група "),
+        createMicrosoftButton("Покажи календари", "list-group-calendars", { id: group.id }),
+      );
+      outlookCalendarGroups.appendChild(item);
+    });
+    outlookCalendarStatus.textContent = `Календарни групи: ${(result.groups || []).length}.`;
+  }),
+);
+
+document.getElementById("outlook-list-calendars")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(outlookCalendarStatus, event.currentTarget, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/calendar/calendars");
+    renderOutlookCalendars(result.calendars || []);
+    outlookCalendarStatus.textContent = `Календари: ${(result.calendars || []).length}.`;
+  }),
+);
+
+document.getElementById("outlook-list-events")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(outlookCalendarStatus, event.currentTarget, () => loadOutlookEvents()),
+);
+
+document.getElementById("outlook-search-events")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(outlookCalendarStatus, event.currentTarget, async () => {
+    const query = document.getElementById("outlook-event-search").value.trim();
+    if (!query) throw new Error("Въведи текст за търсене.");
+    await loadOutlookEvents(query);
+  }),
+);
+
+outlookEventsList?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-action='get-event']");
+  if (!button) return;
+  await runMicrosoftFeature(outlookCalendarStatus, button, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/calendar/event", {
+      query: {
+        eventId: button.dataset.id,
+        calendarId: outlookCalendarSelect.value,
+      },
+    });
+    selectedCalendarEventCalendarId = outlookCalendarSelect.value;
+    setOutlookEventForm(result.event);
+    outlookEventDetail.replaceChildren();
+    const detail = document.createElement("p");
+    detail.textContent =
+      `${result.event.subject || "(без заглавие)"} — ${formatMicrosoftDate(result.event.start?.dateTime)} до ${formatMicrosoftDate(result.event.end?.dateTime)}`;
+    outlookEventDetail.appendChild(detail);
+    outlookEventDetail.hidden = false;
+  });
+});
+
+document.getElementById("outlook-event-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const button = document.getElementById("outlook-save-event");
+  runMicrosoftFeature(outlookCalendarStatus, button, async () => {
+    const startDateTime = new Date(document.getElementById("outlook-event-start").value).toISOString();
+    const endDateTime = new Date(document.getElementById("outlook-event-end").value).toISOString();
+    const body = {
+      calendarId: outlookCalendarSelect.value,
+      subject: document.getElementById("outlook-event-subject").value.trim(),
+      startDateTime,
+      endDateTime,
+      location: document.getElementById("outlook-event-location").value.trim(),
+      body: document.getElementById("outlook-event-body").value,
+    };
+    if (selectedCalendarEventId) {
+      await requestMicrosoftFeature("/api/microsoft/calendar/event", {
+        method: "PATCH",
+        body: {
+          ...body,
+          eventId: selectedCalendarEventId,
+          calendarId: selectedCalendarEventCalendarId,
+        },
+      });
+      outlookCalendarStatus.textContent = "Събитието е обновено.";
+    } else {
+      await requestMicrosoftFeature("/api/microsoft/calendar/events", {
+        method: "POST",
+        body,
+      });
+      outlookCalendarStatus.textContent = "Събитието е създадено.";
+    }
+    setOutlookEventForm(null);
+    outlookEventDetail.hidden = true;
+    await loadOutlookEvents();
+  });
+});
+
+document.getElementById("outlook-cancel-event-edit")?.addEventListener("click", () => {
+  setOutlookEventForm(null);
+  outlookEventDetail.hidden = true;
+});
+
+document.getElementById("outlook-delete-event")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(outlookCalendarStatus, event.currentTarget, async () => {
+    if (!selectedCalendarEventId) return;
+    if (!window.confirm("Изтрий избраното събитие?")) return;
+    await requestMicrosoftFeature("/api/microsoft/calendar/event", {
+      method: "DELETE",
+      query: {
+        eventId: selectedCalendarEventId,
+        calendarId: selectedCalendarEventCalendarId,
+      },
+    });
+    setOutlookEventForm(null);
+    outlookEventDetail.hidden = true;
+    outlookCalendarStatus.textContent = "Събитието е изтрито.";
+    await loadOutlookEvents();
+  }),
+);
+
+document.getElementById("outlook-schedule-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  runMicrosoftFeature(outlookCalendarStatus, button, async () => {
+    const schedules = document
+      .getElementById("outlook-schedule-emails")
+      .value.split(",")
+      .map((email) => email.trim())
+      .filter(Boolean);
+    const startDateTime = new Date(document.getElementById("outlook-schedule-start").value).toISOString();
+    const endDateTime = new Date(document.getElementById("outlook-schedule-end").value).toISOString();
+    const result = await requestMicrosoftFeature("/api/microsoft/calendar/schedule", {
+      method: "POST",
+      body: { schedules, startDateTime, endDateTime },
+    });
+    document.getElementById("outlook-schedule-results").textContent =
+      JSON.stringify(result.schedules, null, 2);
+    outlookCalendarStatus.textContent = "Заетостта е заредена.";
+  });
+});
+
+setDefaultOutlookDateRanges();
 
 createMicrosoftListForm?.addEventListener("submit", async (event) => {
   event.preventDefault();

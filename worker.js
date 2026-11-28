@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const corsHeaders = {
       "Access-Control-Allow-Origin": "https://nobohjj.github.io",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type"
     };
 
@@ -321,6 +321,90 @@ export default {
         );
       }
 
+      if (Number.isInteger(error?.httpStatus)) {
+        return json({ error: error.message }, error.httpStatus);
+      }
+
+      console.error(error);
+      return json({ error: fallbackMessage }, 500);
+    };
+
+    const requestMicrosoftGraphApi = async (userId, path, init = {}) => {
+      const tokenRecord = await env.DB.prepare(`
+        SELECT access_token, refresh_token, expires_at
+        FROM microsoft_tokens
+        WHERE user_id = ?
+        LIMIT 1
+      `)
+        .bind(userId)
+        .first();
+
+      if (!tokenRecord) {
+        const error = new Error("Няма свързан Microsoft акаунт.");
+        error.code = "MICROSOFT_ACCOUNT_NOT_CONNECTED";
+        throw error;
+      }
+
+      const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+      const response = await fetchMicrosoftGraph(
+        userId,
+        `https://graph.microsoft.com/v1.0${path}`,
+        init,
+        accessToken
+      );
+      let result = null;
+      if (response.status !== 204) {
+        const responseText = await response.text();
+        if (responseText) {
+          try {
+            result = JSON.parse(responseText);
+          } catch (error) {
+            if (response.ok) throw error;
+          }
+        }
+      }
+
+      if (!response.ok) {
+        const error = new Error(
+          result?.error?.message || "Microsoft Graph заявката е отказана."
+        );
+        error.graphStatus = response.status;
+        error.graphCode = result?.error?.code || "";
+        error.requestId =
+          response.headers.get("request-id") ||
+          response.headers.get("x-ms-request-id") ||
+          "";
+        if (response.status === 429) {
+          error.retryAfterSeconds = getRetryAfterSeconds(response);
+        }
+        throw error;
+      }
+
+      return result;
+    };
+
+    const microsoftApiErrorResponse = (error, fallbackMessage) => {
+      if (error?.code === "MICROSOFT_REAUTH_REQUIRED") {
+        return json({ error: error.message, code: error.code }, 401);
+      }
+      if (error?.code === "MICROSOFT_ACCOUNT_NOT_CONNECTED") {
+        return json({ error: error.message }, 404);
+      }
+      if (Number.isInteger(error?.graphStatus)) {
+        const status = error.graphStatus === 429 ? 503 : error.graphStatus;
+        return json(
+          {
+            error: error.message || fallbackMessage,
+            graphStatus: error.graphStatus,
+            ...(error.graphCode ? { graphCode: error.graphCode } : {}),
+            ...(error.requestId ? { requestId: error.requestId } : {}),
+            ...(error.graphStatus === 429
+              ? { retryAfterSeconds: error.retryAfterSeconds || 30 }
+              : {})
+          },
+          status
+        );
+      }
       if (Number.isInteger(error?.httpStatus)) {
         return json({ error: error.message }, error.httpStatus);
       }
@@ -1846,6 +1930,652 @@ if (
         return json(result);
       } catch (error) {
         return excelErrorResponse(error, "Неуспешно търсене в работния лист.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/outlook/messages"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      const query = new URLSearchParams({
+        "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,importance,flag,bodyPreview",
+        "$top": "50",
+        "$orderby": "receivedDateTime desc"
+      });
+
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/mailFolders/inbox/messages?${query}`
+        );
+        return json({ messages: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на входящите имейли.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/outlook/message"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const messageId = url.searchParams.get("messageId")?.trim();
+      if (!userId || !messageId) {
+        return json({ error: "Липсва избран имейл." }, 400);
+      }
+
+      try {
+        const query = new URLSearchParams({
+          "$select": "id,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,importance,flag,body,webLink",
+          "$expand": "attachments($select=id,name,contentType,size,isInline)"
+        });
+        const message = await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}?${query}`
+        );
+        return json({ message });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на имейла.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/outlook/attachment"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const messageId = url.searchParams.get("messageId")?.trim();
+      const attachmentId = url.searchParams.get("attachmentId")?.trim();
+      if (!userId || !messageId || !attachmentId) {
+        return json({ error: "Липсват данни за прикачения файл." }, 400);
+      }
+
+      try {
+        const attachment = await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`
+        );
+        if (
+          attachment?.["@odata.type"] !== "#microsoft.graph.fileAttachment" ||
+          typeof attachment.contentBytes !== "string"
+        ) {
+          return json({ error: "Този тип прикачен файл не може да бъде изтеглен." }, 415);
+        }
+        if (attachment.size > 5 * 1024 * 1024) {
+          return json({ error: "Файлът е твърде голям за изтегляне през EduNex (максимум 5 MB)." }, 413);
+        }
+        return json({
+          name: attachment.name || "attachment",
+          contentType: attachment.contentType || "application/octet-stream",
+          contentBytes: attachment.contentBytes
+        });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изтегляне на прикачения файл.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/outlook/send"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const to = Array.isArray(body?.to) ? body.to : [];
+      const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
+      const messageBody = typeof body?.body === "string" ? body.body : "";
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (
+        !userId ||
+        !to.length ||
+        to.length > 50 ||
+        to.some((address) => typeof address !== "string" || !emailPattern.test(address.trim())) ||
+        !subject ||
+        subject.length > 255 ||
+        !messageBody ||
+        messageBody.length > 100000
+      ) {
+        return json({ error: "Провери получателите, темата и съдържанието на имейла." }, 400);
+      }
+
+      try {
+        await requestMicrosoftGraphApi(userId, "/me/sendMail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: {
+              subject,
+              body: { contentType: "Text", content: messageBody },
+              toRecipients: to.map((address) => ({
+                emailAddress: { address: address.trim() }
+              }))
+            },
+            saveToSentItems: true
+          })
+        });
+        return json({ success: true }, 202);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изпращане на имейла.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/outlook/drafts"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      const query = new URLSearchParams({
+        "$select": "id,subject,toRecipients,lastModifiedDateTime,bodyPreview,hasAttachments",
+        "$top": "50",
+        "$orderby": "lastModifiedDateTime desc"
+      });
+
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/mailFolders/drafts/messages?${query}`
+        );
+        return json({ drafts: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на черновите.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/outlook/drafts"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const to = Array.isArray(body?.to) ? body.to : [];
+      const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
+      const messageBody = typeof body?.body === "string" ? body.body : "";
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (
+        !userId ||
+        to.length > 50 ||
+        to.some((address) => typeof address !== "string" || !emailPattern.test(address.trim())) ||
+        !subject ||
+        subject.length > 255 ||
+        messageBody.length > 100000
+      ) {
+        return json({ error: "Провери получателите, темата и съдържанието на черновата." }, 400);
+      }
+
+      try {
+        const draft = await requestMicrosoftGraphApi(userId, "/me/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            subject,
+            body: { contentType: "Text", content: messageBody },
+            toRecipients: to.map((address) => ({
+              emailAddress: { address: address.trim() }
+            }))
+          })
+        });
+        return json({ draft }, 201);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно запазване на черновата.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/outlook/drafts/send"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      if (!userId || !messageId) {
+        return json({ error: "Липсва избрана чернова." }, 400);
+      }
+
+      try {
+        await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}/send`,
+          { method: "POST" }
+        );
+        return json({ success: true }, 202);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изпращане на черновата.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/outlook/drafts/attachment"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const contentType = typeof body?.contentType === "string"
+        ? body.contentType
+        : "application/octet-stream";
+      const contentBytes = typeof body?.contentBytes === "string" ? body.contentBytes : "";
+      if (
+        !userId ||
+        !messageId ||
+        !name ||
+        name.length > 255 ||
+        !contentBytes ||
+        contentBytes.length > 4 * 1024 * 1024
+      ) {
+        return json({ error: "Избери файл до 3 MB и чернова." }, 400);
+      }
+
+      try {
+        const attachment = await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}/attachments`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              "@odata.type": "#microsoft.graph.fileAttachment",
+              name,
+              contentType,
+              contentBytes
+            })
+          }
+        );
+        return json({ attachment }, 201);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно добавяне на прикачения файл.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/outlook/messages/flag"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      if (!userId || !messageId || typeof body?.flagged !== "boolean") {
+        return json({ error: "Липсват данни за маркиране на имейла." }, 400);
+      }
+
+      try {
+        await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              flag: { flagStatus: body.flagged ? "flagged" : "notFlagged" }
+            })
+          }
+        );
+        return json({ success: true, flagged: body.flagged });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно променяне на флага на имейла.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/outlook/messages/priority"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      if (!userId || !messageId || typeof body?.prioritized !== "boolean") {
+        return json({ error: "Липсват данни за промяна на важността на имейла." }, 400);
+      }
+
+      try {
+        await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              importance: body.prioritized ? "high" : "normal"
+            })
+          }
+        );
+        return json({ success: true, prioritized: body.prioritized });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно променяне на важността на имейла.");
+      }
+    }
+
+    if (
+      request.method === "DELETE" &&
+      url.pathname === "/api/microsoft/outlook/message"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const messageId = url.searchParams.get("messageId")?.trim();
+      if (!userId || !messageId) {
+        return json({ error: "Липсва избран имейл." }, 400);
+      }
+
+      try {
+        await requestMicrosoftGraphApi(
+          userId,
+          `/me/messages/${encodeURIComponent(messageId)}`,
+          { method: "DELETE" }
+        );
+        return json({ success: true });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изтриване на имейла.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/calendar/groups"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          "/me/calendarGroups?$select=id,name,classId&$top=100"
+        );
+        return json({ groups: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на календарните групи.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/calendar/calendars"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const groupId = url.searchParams.get("groupId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      const path = groupId
+        ? `/me/calendarGroups/${encodeURIComponent(groupId)}/calendars`
+        : "/me/calendars";
+
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `${path}?$select=id,name,owner,canEdit,canShare&$top=100`
+        );
+        return json({ calendars: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на календарите.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      [
+        "/api/microsoft/calendar/events",
+        "/api/microsoft/calendar/events/search"
+      ].includes(url.pathname)
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const calendarId = url.searchParams.get("calendarId")?.trim();
+      const startDateTime = url.searchParams.get("startDateTime")?.trim();
+      const endDateTime = url.searchParams.get("endDateTime")?.trim();
+      const searchQuery = url.searchParams.get("query")?.trim() || "";
+      const startDate = Date.parse(startDateTime || "");
+      const endDate = Date.parse(endDateTime || "");
+      if (
+        !userId ||
+        !Number.isFinite(startDate) ||
+        !Number.isFinite(endDate) ||
+        endDate <= startDate ||
+        endDate - startDate > 366 * 24 * 60 * 60 * 1000 ||
+        (url.pathname.endsWith("/search") && !searchQuery)
+      ) {
+        return json({ error: "Въведи валиден календар и период до 366 дни." }, 400);
+      }
+
+      const query = new URLSearchParams({
+        startDateTime,
+        endDateTime,
+        "$select": "id,subject,bodyPreview,start,end,location,organizer,isAllDay,webLink,showAs",
+        "$orderby": "start/dateTime",
+        "$top": "100"
+      });
+      const calendarPath = calendarId
+        ? `/me/calendars/${encodeURIComponent(calendarId)}/calendarView`
+        : "/me/calendarView";
+
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `${calendarPath}?${query}`,
+          { headers: { Prefer: 'outlook.timezone="UTC"' } }
+        );
+        let events = Array.isArray(result?.value) ? result.value : [];
+        let truncated = Boolean(result?.["@odata.nextLink"]);
+        if (searchQuery) {
+          const needle = searchQuery.toLocaleLowerCase();
+          events = events.filter((event) =>
+            [
+              event.subject,
+              event.bodyPreview,
+              event.location?.displayName,
+              event.organizer?.emailAddress?.address
+            ]
+              .filter(Boolean)
+              .some((value) => String(value).toLocaleLowerCase().includes(needle))
+          );
+        }
+        return json({ events, truncated });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на календарните събития.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/calendar/schedule"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const schedules = Array.isArray(body?.schedules) ? body.schedules : [];
+      const startDateTime = typeof body?.startDateTime === "string" ? body.startDateTime : "";
+      const endDateTime = typeof body?.endDateTime === "string" ? body.endDateTime : "";
+      if (
+        !userId ||
+        !schedules.length ||
+        schedules.length > 20 ||
+        schedules.some((email) => typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) ||
+        !Number.isFinite(Date.parse(startDateTime)) ||
+        !Number.isFinite(Date.parse(endDateTime)) ||
+        Date.parse(endDateTime) <= Date.parse(startDateTime) ||
+        Date.parse(endDateTime) - Date.parse(startDateTime) > 62 * 24 * 60 * 60 * 1000
+      ) {
+        return json({ error: "Провери имейлите и периода за проверка на заетостта." }, 400);
+      }
+
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          "/me/calendar/getSchedule",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              schedules: schedules.map((email) => email.trim()),
+              startTime: {
+                dateTime: new Date(startDateTime).toISOString().replace(/Z$/, ""),
+                timeZone: "UTC"
+              },
+              endTime: {
+                dateTime: new Date(endDateTime).toISOString().replace(/Z$/, ""),
+                timeZone: "UTC"
+              },
+              availabilityViewInterval: 30
+            })
+          }
+        );
+        return json({ schedules: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешна проверка на заетостта.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/calendar/events"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const calendarId = typeof body?.calendarId === "string" ? body.calendarId.trim() : "";
+      const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
+      const startDateTime = typeof body?.startDateTime === "string" ? body.startDateTime : "";
+      const endDateTime = typeof body?.endDateTime === "string" ? body.endDateTime : "";
+      const location = typeof body?.location === "string" ? body.location.trim() : "";
+      const eventBody = typeof body?.body === "string" ? body.body : "";
+      if (
+        !userId ||
+        !subject ||
+        subject.length > 255 ||
+        !Number.isFinite(Date.parse(startDateTime)) ||
+        !Number.isFinite(Date.parse(endDateTime)) ||
+        Date.parse(endDateTime) <= Date.parse(startDateTime)
+      ) {
+        return json({ error: "Провери заглавието и началния и крайния час на събитието." }, 400);
+      }
+
+      const path = calendarId
+        ? `/me/calendars/${encodeURIComponent(calendarId)}/events`
+        : "/me/events";
+      try {
+        const event = await requestMicrosoftGraphApi(userId, path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Prefer: 'outlook.timezone="UTC"' },
+          body: JSON.stringify({
+            subject,
+            start: {
+              dateTime: new Date(startDateTime).toISOString().replace(/Z$/, ""),
+              timeZone: "UTC"
+            },
+            end: {
+              dateTime: new Date(endDateTime).toISOString().replace(/Z$/, ""),
+              timeZone: "UTC"
+            },
+            location: { displayName: location },
+            body: { contentType: "Text", content: eventBody }
+          })
+        });
+        return json({ event }, 201);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно създаване на събитието.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/calendar/event"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const eventId = url.searchParams.get("eventId")?.trim();
+      const calendarId = url.searchParams.get("calendarId")?.trim();
+      if (!userId || !eventId) {
+        return json({ error: "Липсва избрано събитие." }, 400);
+      }
+
+      try {
+        const event = await requestMicrosoftGraphApi(
+          userId,
+          calendarId
+            ? `/me/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+            : `/me/events/${encodeURIComponent(eventId)}`,
+          { headers: { Prefer: 'outlook.timezone="UTC"' } }
+        );
+        return json({ event });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на събитието.");
+      }
+    }
+
+    if (
+      request.method === "PATCH" &&
+      url.pathname === "/api/microsoft/calendar/event"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const eventId = typeof body?.eventId === "string" ? body.eventId.trim() : "";
+      const calendarId = typeof body?.calendarId === "string" ? body.calendarId.trim() : "";
+      const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
+      const startDateTime = typeof body?.startDateTime === "string" ? body.startDateTime : "";
+      const endDateTime = typeof body?.endDateTime === "string" ? body.endDateTime : "";
+      if (
+        !userId ||
+        !eventId ||
+        !subject ||
+        subject.length > 255 ||
+        !Number.isFinite(Date.parse(startDateTime)) ||
+        !Number.isFinite(Date.parse(endDateTime)) ||
+        Date.parse(endDateTime) <= Date.parse(startDateTime)
+      ) {
+        return json({ error: "Провери данните за редактиране на събитието." }, 400);
+      }
+
+      try {
+        const event = await requestMicrosoftGraphApi(
+          userId,
+          calendarId
+            ? `/me/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+            : `/me/events/${encodeURIComponent(eventId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Prefer: 'outlook.timezone="UTC"' },
+            body: JSON.stringify({
+              subject,
+              start: {
+                dateTime: new Date(startDateTime).toISOString().replace(/Z$/, ""),
+                timeZone: "UTC"
+              },
+              end: {
+                dateTime: new Date(endDateTime).toISOString().replace(/Z$/, ""),
+                timeZone: "UTC"
+              },
+              location: {
+                displayName: typeof body.location === "string" ? body.location.trim() : ""
+              },
+              body: {
+                contentType: "Text",
+                content: typeof body.body === "string" ? body.body : ""
+              }
+            })
+          }
+        );
+        return json({ success: true, event });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно редактиране на събитието.");
+      }
+    }
+
+    if (
+      request.method === "DELETE" &&
+      url.pathname === "/api/microsoft/calendar/event"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const eventId = url.searchParams.get("eventId")?.trim();
+      const calendarId = url.searchParams.get("calendarId")?.trim();
+      if (!userId || !eventId) {
+        return json({ error: "Липсва избрано събитие." }, 400);
+      }
+
+      try {
+        await requestMicrosoftGraphApi(
+          userId,
+          calendarId
+            ? `/me/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+            : `/me/events/${encodeURIComponent(eventId)}`,
+          { method: "DELETE" }
+        );
+        return json({ success: true });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изтриване на събитието.");
       }
     }
 

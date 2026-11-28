@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EduNex | Dashboard</title>
   <meta name="description" content="Работно пространство на EduNex">
-  <link rel="stylesheet" href="styles.css?v=20261128-1840">
+  <link rel="stylesheet" href="styles.css?v=20261128-2230">
 </head>
 
 <body class="dashboard-page">
@@ -484,51 +484,63 @@
           </div>
         </div>
 
-        <div class="workspace-cards">
-
-          <div class="workspace-card">
-
-            <h3>Днес</h3>
-
-            <ul>
-              <li>15:00 - Педагогически съвет</li>
-              <li>17:00 - Среща с родители</li>
-            </ul>
-
+        <div class="workspace-card m365-card">
+          <h3>Outlook календар</h3>
+          <p class="m365-help">Преглеждайте и управлявайте календари и събития в свързания Microsoft акаунт.</p>
+          <div class="m365-action-row">
+            <button class="btn btn-secondary" id="outlook-list-calendar-groups" type="button">Календарни групи</button>
+            <button class="btn btn-primary" id="outlook-list-calendars" type="button">Зареди календари</button>
+            <select id="outlook-calendar-select" aria-label="Избери календар">
+              <option value="">Основен календар</option>
+            </select>
           </div>
-
-          <div class="workspace-card">
-
-            <h3>Тази седмица</h3>
-
-            <ul>
-              <li>Родителска среща</li>
-              <li>STEM презентация</li>
-              <li>Проверка на документация</li>
-            </ul>
-
+          <div class="m365-panel">
+            <h4>Събития</h4>
+            <div class="m365-action-row">
+              <label>От <input id="outlook-events-start" type="datetime-local"></label>
+              <label>До <input id="outlook-events-end" type="datetime-local"></label>
+              <button class="btn btn-secondary" id="outlook-list-events" type="button">Зареди събития</button>
+            </div>
+            <div class="m365-action-row">
+              <input id="outlook-event-search" type="search" placeholder="Търси събитие">
+              <button class="btn btn-secondary" id="outlook-search-events" type="button">Търси</button>
+            </div>
+            <ul class="m365-results" id="outlook-calendar-groups"><li>Календарните групи не са заредени.</li></ul>
+            <ul class="m365-results" id="outlook-events-list"><li>Събитията не са заредени.</li></ul>
+            <p class="m365-status" id="outlook-calendar-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
+            <div id="outlook-event-detail" class="m365-detail" hidden></div>
           </div>
-
-          <div class="workspace-card">
-
-            <h3>Бързи действия</h3>
-
-            <button class="btn btn-primary">
-              Ново събитие
-            </button>
-
+          <div class="m365-results-grid">
+            <form class="m365-panel" id="outlook-event-form">
+              <h4 id="outlook-event-form-title">Създай събитие</h4>
+              <label for="outlook-event-subject">Заглавие</label>
+              <input id="outlook-event-subject" type="text" maxlength="255" required>
+              <div class="m365-action-row">
+                <label>Начало <input id="outlook-event-start" type="datetime-local" required></label>
+                <label>Край <input id="outlook-event-end" type="datetime-local" required></label>
+              </div>
+              <label for="outlook-event-location">Място</label>
+              <input id="outlook-event-location" type="text" maxlength="255">
+              <label for="outlook-event-body">Описание</label>
+              <textarea id="outlook-event-body" rows="3"></textarea>
+              <div class="m365-action-row">
+                <button class="btn btn-primary" id="outlook-save-event" type="submit">Създай събитие</button>
+                <button class="btn btn-secondary" id="outlook-cancel-event-edit" type="button" hidden>Откажи редакцията</button>
+                <button class="btn btn-secondary" id="outlook-delete-event" type="button" hidden>Изтрий събитие</button>
+              </div>
+            </form>
+            <form class="m365-panel" id="outlook-schedule-form">
+              <h4>Заетост (Free/Busy)</h4>
+              <label for="outlook-schedule-emails">Имейли (разделени със запетая)</label>
+              <input id="outlook-schedule-emails" type="text" placeholder="user@example.com" required>
+              <div class="m365-action-row">
+                <label>От <input id="outlook-schedule-start" type="datetime-local" required></label>
+                <label>До <input id="outlook-schedule-end" type="datetime-local" required></label>
+              </div>
+              <button class="btn btn-secondary" type="submit">Провери заетост</button>
+              <pre class="m365-pre" id="outlook-schedule-results" aria-live="polite">Резултатът ще се покаже тук.</pre>
+            </form>
           </div>
-
-          <div class="workspace-card">
-
-            <h3>Препоръки от EduNex AI</h3>
-
-            <p>
-              Имате 2 събития в следващите 48 часа.
-            </p>
-
-          </div>
-
         </div>
 
       </section>
@@ -541,52 +553,42 @@
           </div>
         </div>
 
-        <div class="workspace-cards">
-
-          <div class="workspace-card">
-
-            <h3>Бързи действия</h3>
-
-            <button class="btn btn-primary">
-              Ново съобщение
-            </button>
-
+        <div class="workspace-card m365-card">
+          <h3>Microsoft Outlook</h3>
+          <p class="m365-help">Преглеждайте поща, създавайте и изпращайте имейли, управлявайте чернови и прикачени файлове.</p>
+          <div class="m365-action-row">
+            <button class="btn btn-primary" id="outlook-list-messages" type="button">Зареди входящи</button>
+            <button class="btn btn-secondary" id="outlook-list-drafts" type="button">Чернови</button>
           </div>
-
-          <div class="workspace-card">
-
-            <h3>Последни съобщения</h3>
-
-            <ul>
-              <li>Мария Петрова</li>
-              <li>Иван Иванов</li>
-              <li>Родителски съвет</li>
-            </ul>
-
+          <p class="m365-status" id="outlook-mail-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
+          <div class="m365-results-grid">
+            <section class="m365-panel">
+              <h4>Имейли</h4>
+              <ul class="m365-results" id="outlook-messages-list"><li>Съобщенията не са заредени.</li></ul>
+              <article class="m365-detail" id="outlook-message-detail" hidden></article>
+            </section>
+            <section class="m365-panel">
+              <h4>Напиши имейл</h4>
+              <form id="outlook-compose-form">
+                <label for="outlook-compose-to">До (имейл адреси, разделени със запетая)</label>
+                <input id="outlook-compose-to" type="text" required>
+                <label for="outlook-compose-subject">Тема</label>
+                <input id="outlook-compose-subject" type="text" maxlength="255" required>
+                <label for="outlook-compose-body">Съобщение</label>
+                <textarea id="outlook-compose-body" rows="7" required></textarea>
+                <div class="m365-action-row">
+                  <button class="btn btn-secondary" id="outlook-save-draft" type="button">Запази чернова</button>
+                  <button class="btn btn-primary" type="submit">Изпрати</button>
+                </div>
+              </form>
+              <label for="outlook-draft-attachment-file">Прикачи файл към избрана чернова</label>
+              <div class="m365-action-row">
+                <input id="outlook-draft-attachment-file" type="file">
+                <button class="btn btn-secondary" id="outlook-add-draft-attachment" type="button" disabled>Добави прикачен файл</button>
+              </div>
+              <p id="outlook-selected-draft" class="m365-help">Първо избери чернова от списъка.</p>
+            </section>
           </div>
-
-          <div class="workspace-card">
-
-            <h3>Последни имейли</h3>
-
-            <ul>
-              <li>Покана за среща</li>
-              <li>График за следващата седмица</li>
-              <li>Нова задача</li>
-            </ul>
-
-          </div>
-
-          <div class="workspace-card">
-
-            <h3>Препоръки от EduNex AI</h3>
-
-            <p>
-              Имате 4 непрочетени съобщения.
-            </p>
-
-          </div>
-
         </div>
 
       </section>
@@ -674,7 +676,7 @@
 
   </div>
 
-  <script src="dashboard.js?v=20261128-1945"></script>
+  <script src="dashboard.js?v=20261128-2230"></script>
 
 </body>
 

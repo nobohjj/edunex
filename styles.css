@@ -1073,6 +1073,146 @@ footer {
   }
 }
 
+.m365-card {
+  display: grid;
+  gap: 14px;
+}
+
+.m365-card > h3,
+.m365-panel h4 {
+  margin: 0;
+}
+
+.m365-help,
+.m365-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.m365-action-row,
+.m365-panel form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.m365-panel form {
+  display: grid;
+  align-items: stretch;
+}
+
+.m365-action-row input,
+.m365-action-row select,
+.m365-panel input,
+.m365-panel textarea,
+.m365-card select {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #dfe4e7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #17212b;
+  font: inherit;
+}
+
+.m365-action-row > input,
+.m365-action-row > label {
+  flex: 1 1 180px;
+}
+
+.m365-action-row label,
+.m365-panel > label,
+.m365-panel form > label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.m365-panel {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e3e7ea;
+  border-radius: 10px;
+  background: #fbfcfc;
+}
+
+.m365-results-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.m365-results {
+  display: grid;
+  gap: 12px;
+  max-height: 380px;
+  margin: 0;
+  padding-left: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.m365-results > li {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e3e7ea;
+}
+
+.m365-results > li > div:first-child {
+  margin-bottom: 8px;
+}
+
+.m365-results small {
+  color: var(--muted);
+}
+
+.m365-detail {
+  max-height: 360px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #e3e7ea;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.m365-detail[hidden] {
+  display: none !important;
+}
+
+.m365-pre {
+  max-height: 260px;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #ffffff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.m365-panel textarea {
+  resize: vertical;
+}
+
+.m365-card button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+@media (max-width: 760px) {
+  .m365-results-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .section-heading {
   display: flex;
   align-items: center;
