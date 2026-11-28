@@ -421,11 +421,15 @@ async function postMicrosoftTodo(endpoint, body) {
         ? result.error
         : result.error?.message || "Неуспешна заявка към Microsoft To Do.";
 
-    if (
+    const isThrottled =
       response.status === 429 ||
-      errorMessage.includes("The app or user has been throttled.")
-    ) {
+      errorMessage.includes("The app or user has been throttled.");
+
+    if (isThrottled) {
       window.setTimeout(() => window.location.reload(), 1000);
+      const error = new Error(errorMessage);
+      error.silent = true;
+      throw error;
     }
 
     throw new Error(errorMessage);
@@ -461,7 +465,7 @@ createMicrosoftListForm?.addEventListener("submit", async (event) => {
     createMicrosoftListForm.reset();
     await loadTasks();
   } catch (error) {
-    alert(error.message);
+    if (!error.silent) alert(error.message);
   } finally {
     submitButton.disabled = false;
   }
@@ -496,7 +500,7 @@ createMicrosoftTaskForm?.addEventListener("submit", async (event) => {
     preferredMicrosoftListId = listId;
     await loadTasks();
   } catch (error) {
-    alert(error.message);
+    if (!error.silent) alert(error.message);
   } finally {
     submitButton.disabled = false;
   }
