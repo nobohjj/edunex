@@ -4,6 +4,9 @@ const localBackend = ["localhost", "127.0.0.1"].includes(
 const apiBase = "https://edunex-api.drilskib.workers.dev";
 const storedUser = JSON.parse(localStorage.getItem("edunexUser") || "null");
 const connectMicrosoftBtn = document.getElementById("connect-microsoft-btn");
+const microsoftConnectControls = document.getElementById(
+  "microsoft-connect-controls",
+);
 const taskRefreshInterval = 30_000;
 let taskLoadInProgress = false;
 const currentUserPromise = localBackend
@@ -277,7 +280,7 @@ async function loadTasks() {
         listsResponse.status === 404 &&
         listsResult.error === "Няма свързан Microsoft акаунт."
       ) {
-        if (connectMicrosoftBtn) connectMicrosoftBtn.hidden = false;
+        if (microsoftConnectControls) microsoftConnectControls.hidden = false;
         const message = document.createElement("li");
         message.textContent = listsResult.error;
         taskList.replaceChildren(message);
@@ -289,7 +292,7 @@ async function loadTasks() {
       );
     }
 
-    if (connectMicrosoftBtn) connectMicrosoftBtn.hidden = true;
+    if (microsoftConnectControls) microsoftConnectControls.hidden = true;
 
     const lists = Array.isArray(listsResult.lists) ? listsResult.lists : [];
     const listsWithTasks = await Promise.all(
