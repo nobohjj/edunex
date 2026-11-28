@@ -19,6 +19,12 @@ const createMicrosoftListForm = document.getElementById(
 const createMicrosoftTaskForm = document.getElementById(
   "create-microsoft-task-form",
 );
+const excel365Status = document.getElementById("excel365-status");
+const excelFilesList = document.getElementById("excel-files-list");
+const excelWorkbookSelect = document.getElementById("excel-workbook-select");
+const excelWorksheetSelect = document.getElementById("excel-worksheet-select");
+const excelDataOutput = document.getElementById("excel-data-output");
+const excelSearchResults = document.getElementById("excel-search-results");
 const microsoftThrottleCountdown = document.getElementById(
   "microsoft-throttle-countdown",
 );
@@ -78,7 +84,7 @@ function updateMicrosoftThrottleCountdown() {
 
   if (microsoftThrottleCountdown) {
     microsoftThrottleCountdown.textContent =
-      `Microsoft To Do е временно ограничен. Опитай отново след ${remainingSeconds} сек.`;
+      `Microsoft 365 е временно ограничен. Опитай отново след ${remainingSeconds} сек.`;
     microsoftThrottleCountdown.hidden = false;
   }
   microsoftTodoSubmitButtons.forEach((button) => {
@@ -138,6 +144,13 @@ function startCountdownFromThrottleResponse(response, result, errorMessage) {
       ? retryAfterSeconds
       : 30,
   );
+  if (microsoftThrottleCountdown) {
+    microsoftThrottleCountdown.textContent =
+      `Microsoft 365 е временно ограничен. Опитай отново след ${Math.max(
+        1,
+        Math.ceil(retryAfterSeconds || 30),
+      )} сек.`;
+  }
   return true;
 }
 
@@ -674,6 +687,407 @@ async function postMicrosoftTodo(endpoint, body) {
 
   return result;
 }
+
+function updateExcelActionAvailability() {
+  const hasWorkbook = Boolean(excelWorkbookSelect?.value);
+  const hasWorksheet = Boolean(excelWorksheetSelect?.value);
+
+  const listWorksheetsButton = document.getElementById(
+    "excel-list-worksheets",
+  );
+  const createWorksheetButton = document.querySelector(
+    "#excel-create-worksheet-form button[type='submit']",
+  );
+  if (listWorksheetsButton) listWorksheetsButton.disabled = !hasWorkbook;
+  if (createWorksheetButton) createWorksheetButton.disabled = !hasWorkbook;
+
+  [
+    "excel-read-data",
+    "excel-write-data",
+    "excel-clear-data",
+    "excel-search-data",
+  ].forEach((id) => {
+    const button = document.getElementById(id);
+    if (button) button.disabled = !hasWorksheet;
+  });
+}
+
+function getSelectedExcelTarget() {
+  const workbookId = excelWorkbookSelect?.value;
+  const worksheetId = excelWorksheetSelect?.value;
+  if (!workbookId || !worksheetId) {
+    throw new Error("Първо избери работна книга и работен лист.");
+  }
+
+  return { workbookId, worksheetId };
+}
+
+async function requestExcel(endpoint, { method = "GET", query, body } = {}) {
+  if (Date.now() < microsoftRetryUntil) {
+    throw new Error("Изчакай да изтече таймерът за ограничение на Microsoft 365.");
+  }
+
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    throw new Error("Профилът няма валиден ID. Влез отново.");
+  }
+
+  const params = new URLSearchParams({
+    userId: currentUser.id,
+    ...(query || {}),
+  });
+  const response = await fetch(
+    `${apiBase}/api/microsoft/excel/${endpoint}?${params.toString()}`,
+    {
+      method,
+      headers: body
+        ? { "Content-Type": "application/json" }
+        : undefined,
+      body: body
+        ? JSON.stringify({ ...body, userId: currentUser.id })
+        : undefined,
+    },
+  );
+  const result = await response.json();
+
+  if (!response.ok) {
+    const message =
+      typeof result.error === "string"
+        ? result.error
+        : "Грешка при заявката към Microsoft Excel 365.";
+    if (
+      startCountdownFromThrottleResponse(response, result, message)
+    ) {
+      const error = new Error(message);
+      error.silent = true;
+      throw error;
+    }
+    throw new Error(message);
+  }
+
+  return result;
+}
+
+async function runExcelAction(button, action) {
+  const wasDisabled = button.disabled;
+  button.disabled = true;
+  if (excel365Status) excel365Status.textContent = "Обработва се заявката...";
+
+  try {
+    await action();
+  } catch (error) {
+    if (!error.silent && excel365Status) {
+      excel365Status.textContent = error.message;
+    }
+  } finally {
+    button.disabled = wasDisabled;
+    updateExcelActionAvailability();
+  }
+}
+
+function renderExcelValues(values, address) {
+  if (!excelDataOutput) return;
+  excelDataOutput.replaceChildren();
+
+  if (!Array.isArray(values) || values.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "Избраният диапазон няма данни.";
+    excelDataOutput.appendChild(empty);
+    return;
+  }
+
+  if (address) {
+    const caption = document.createElement("p");
+    caption.className = "excel-range-caption";
+    caption.textContent = `Диапазон: ${address}`;
+    excelDataOutput.appendChild(caption);
+  }
+
+  const table = document.createElement("table");
+  table.className = "excel-data-table";
+  const body = document.createElement("tbody");
+
+  values.forEach((row) => {
+    const tableRow = document.createElement("tr");
+    (Array.isArray(row) ? row : [row]).forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value === null || value === undefined ? "" : String(value);
+      tableRow.appendChild(cell);
+    });
+    body.appendChild(tableRow);
+  });
+
+  table.appendChild(body);
+  excelDataOutput.appendChild(table);
+}
+
+function parseExcelTabularInput(text) {
+  if (!text.length) {
+    throw new Error("Въведи данни за запис.");
+  }
+
+  const values = text
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .filter((line, index, lines) => line.length > 0 || index < lines.length - 1)
+    .map((line) =>
+      line.split("\t").map((value) => {
+        if (/^(true|false)$/i.test(value)) {
+          return value.toLowerCase() === "true";
+        }
+        if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) {
+          const number = Number(value);
+          if (Number.isFinite(number)) return number;
+        }
+        return value;
+      }),
+    );
+
+  const cellCount = values.reduce((total, row) => total + row.length, 0);
+  if (cellCount === 0 || cellCount > 5000) {
+    throw new Error("Въведи между 1 и 5000 клетки за запис.");
+  }
+
+  return values;
+}
+
+document.getElementById("excel-list-files")?.addEventListener("click", (event) => {
+  runExcelAction(event.currentTarget, async () => {
+    const result = await requestExcel("files");
+    const files = Array.isArray(result.files) ? result.files : [];
+    excelFilesList.replaceChildren();
+
+    if (files.length === 0) {
+      const empty = document.createElement("li");
+      empty.textContent = "Не са намерени файлове.";
+      excelFilesList.appendChild(empty);
+    } else {
+      files.forEach((file) => {
+        const item = document.createElement("li");
+        item.textContent = file.name || "Файл без име";
+        excelFilesList.appendChild(item);
+      });
+    }
+
+    excel365Status.textContent = result.truncated
+      ? `Заредени файлове: ${files.length}. Списъкът е ограничен; някои папки или страници не са включени.`
+      : `Заредени файлове: ${files.length}.`;
+  });
+});
+
+document
+  .getElementById("excel-list-workbooks")
+  ?.addEventListener("click", (event) => {
+    runExcelAction(event.currentTarget, async () => {
+      const result = await requestExcel("workbooks");
+      const workbooks = Array.isArray(result.workbooks)
+        ? result.workbooks
+        : [];
+      excelWorkbookSelect.replaceChildren(
+        new Option(
+          workbooks.length
+            ? "Избери работна книга"
+            : "Не са намерени Excel работни книги",
+          "",
+        ),
+        ...workbooks.map(
+          (workbook) => new Option(workbook.name, workbook.id),
+        ),
+      );
+      excelWorksheetSelect.replaceChildren(
+        new Option("Избери работна книга", ""),
+      );
+      updateExcelActionAvailability();
+      excel365Status.textContent = result.truncated
+        ? `Намерени работни книги: ${workbooks.length}. Списъкът е ограничен; някои папки или страници не са включени.`
+        : `Намерени работни книги: ${workbooks.length}.`;
+    });
+  });
+
+excelWorkbookSelect?.addEventListener("change", () => {
+  excelWorksheetSelect.replaceChildren(
+    new Option(
+      excelWorkbookSelect.value
+        ? "Зареди работните листове"
+        : "Избери работна книга",
+      "",
+    ),
+  );
+  updateExcelActionAvailability();
+});
+
+document
+  .getElementById("excel-list-worksheets")
+  ?.addEventListener("click", (event) => {
+    runExcelAction(event.currentTarget, async () => {
+      const workbookId = excelWorkbookSelect?.value;
+      if (!workbookId) throw new Error("Първо избери работна книга.");
+      const result = await requestExcel("worksheets", {
+        query: { workbookId },
+      });
+      const worksheets = Array.isArray(result.worksheets)
+        ? result.worksheets
+        : [];
+      excelWorksheetSelect.replaceChildren(
+        new Option(
+          worksheets.length
+            ? "Избери работен лист"
+            : "Работната книга няма листове",
+          "",
+        ),
+        ...worksheets.map(
+          (worksheet) => new Option(worksheet.name, worksheet.id),
+        ),
+      );
+      updateExcelActionAvailability();
+      excel365Status.textContent =
+        `Заредени работни листове: ${worksheets.length}.`;
+    });
+  });
+
+excelWorksheetSelect?.addEventListener(
+  "change",
+  updateExcelActionAvailability,
+);
+
+document
+  .getElementById("excel-create-worksheet-form")
+  ?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+
+    runExcelAction(button, async () => {
+      const workbookId = excelWorkbookSelect?.value;
+      const name = document
+        .getElementById("excel-new-worksheet-name")
+        .value.trim();
+      if (!workbookId || !name) {
+        throw new Error("Избери работна книга и въведи име на листа.");
+      }
+
+      const createdResult = await requestExcel("worksheets", {
+        method: "POST",
+        body: { workbookId, name },
+      });
+      document.getElementById("excel-new-worksheet-name").value = "";
+
+      const result = await requestExcel("worksheets", {
+        query: { workbookId },
+      });
+      const worksheets = Array.isArray(result.worksheets)
+        ? result.worksheets
+        : [];
+      excelWorksheetSelect.replaceChildren(
+        new Option("Избери работен лист", ""),
+        ...worksheets.map(
+          (worksheet) => new Option(worksheet.name, worksheet.id),
+        ),
+      );
+      if (createdResult.worksheet?.id) {
+        excelWorksheetSelect.value = createdResult.worksheet.id;
+      }
+      excel365Status.textContent = `Работният лист „${name}“ е създаден.`;
+      updateExcelActionAvailability();
+    });
+  });
+
+document.getElementById("excel-read-data")?.addEventListener("click", (event) => {
+  runExcelAction(event.currentTarget, async () => {
+    const target = getSelectedExcelTarget();
+    const address = document
+      .getElementById("excel-read-address")
+      .value.trim();
+    const result = await requestExcel("read", {
+      method: "POST",
+      body: { ...target, address },
+    });
+    renderExcelValues(result.values, result.address);
+    excel365Status.textContent = "Данните от работния лист са заредени.";
+  });
+});
+
+document.getElementById("excel-write-data")?.addEventListener("click", (event) => {
+  runExcelAction(event.currentTarget, async () => {
+    const target = getSelectedExcelTarget();
+    const address = document
+      .getElementById("excel-write-address")
+      .value.trim()
+      .toUpperCase();
+    const input = document.getElementById("excel-write-values").value;
+    if (!/^\$?[A-Z]{1,3}\$?\d+$/.test(address)) {
+      throw new Error("Въведи валидна начална клетка, например A1.");
+    }
+
+    const values = parseExcelTabularInput(input);
+    await requestExcel("write", {
+      method: "POST",
+      body: { ...target, address, values },
+    });
+    excel365Status.textContent = "Данните са записани в работния лист.";
+  });
+});
+
+document.getElementById("excel-clear-data")?.addEventListener("click", (event) => {
+  runExcelAction(event.currentTarget, async () => {
+    const target = getSelectedExcelTarget();
+    const address = document
+      .getElementById("excel-clear-address")
+      .value.trim()
+      .toUpperCase();
+    if (!/^\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+$/.test(address)) {
+      throw new Error("Въведи валиден диапазон, например A1:D20.");
+    }
+    if (!window.confirm(`Сигурен ли си, че искаш да изчистиш съдържанието на ${address}?`)) {
+      return;
+    }
+
+    await requestExcel("clear", {
+      method: "POST",
+      body: { ...target, address },
+    });
+    excel365Status.textContent = `Съдържанието на ${address} е изчистено.`;
+  });
+});
+
+document.getElementById("excel-search-data")?.addEventListener("click", (event) => {
+  runExcelAction(event.currentTarget, async () => {
+    const target = getSelectedExcelTarget();
+    const query = document
+      .getElementById("excel-search-query")
+      .value.trim();
+    const address = document
+      .getElementById("excel-search-address")
+      .value.trim();
+    if (!query) throw new Error("Въведи текст за търсене.");
+
+    const result = await requestExcel("search", {
+      method: "POST",
+      body: { ...target, query, address },
+    });
+    const matches = Array.isArray(result.matches) ? result.matches : [];
+    excelSearchResults.replaceChildren();
+
+    if (matches.length === 0) {
+      const empty = document.createElement("li");
+      empty.textContent = "Няма намерени съвпадения.";
+      excelSearchResults.appendChild(empty);
+    } else {
+      matches.forEach((match) => {
+        const item = document.createElement("li");
+        item.textContent =
+          `${match.address || `Ред ${match.row}, колона ${match.column}`}: ${match.value}`;
+        excelSearchResults.appendChild(item);
+      });
+    }
+
+    excel365Status.textContent =
+      `Намерени съвпадения: ${matches.length}${
+        result.truncated ? " (показани са първите 100)" : ""
+      }.`;
+  });
+});
 
 createMicrosoftListForm?.addEventListener("submit", async (event) => {
   event.preventDefault();

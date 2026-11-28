@@ -1,0 +1,1859 @@
+export default {
+  async fetch(request, env) {
+    const corsHeaders = {
+      "Access-Control-Allow-Origin": "https://nobohjj.github.io",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type"
+    };
+
+    const json = (data, status = 200) =>
+      Response.json(data, { status, headers: corsHeaders });
+
+    const readBody = async () => {
+      try {
+        const body = await request.json();
+        return body && typeof body === "object" && !Array.isArray(body)
+          ? body
+          : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const hashPassword = async (password) => {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(password)
+      );
+
+      return Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+    };
+
+    const encodeBase64Url = (bytes) =>
+      btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+
+    const microsoftScopes = [
+      "openid",
+      "profile",
+      "email",
+      "offline_access",
+      "User.Read",
+      "Tasks.ReadWrite",
+      "Mail.ReadWrite",
+      "Mail.Send",
+      "Calendars.ReadWrite",
+      "Chat.ReadWrite",
+      "ChatMessage.Send",
+      "Files.ReadWrite",
+      "Sites.ReadWrite.All"
+    ];
+
+    const fetchGraphWithRetry = async (input, init) => {
+      const maxRetries = 3;
+      let response;
+
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        response = await fetch(input, init);
+
+        if (response.status !== 429 || attempt === maxRetries) {
+          return response;
+        }
+
+        const retryAfterMs = response.headers.get("x-ms-retry-after-ms");
+        const retryAfter = response.headers.get("Retry-After");
+        let delayMs;
+
+        if (retryAfterMs !== null && Number.isFinite(Number(retryAfterMs))) {
+          delayMs = Math.max(0, Number(retryAfterMs));
+        } else if (retryAfter !== null) {
+          const retryAfterSeconds = Number(retryAfter);
+          if (Number.isFinite(retryAfterSeconds)) {
+            delayMs = Math.max(0, retryAfterSeconds * 1000);
+          } else {
+            const retryAt = Date.parse(retryAfter);
+            delayMs = Number.isNaN(retryAt)
+              ? 1000 * 2 ** attempt
+              : Math.max(0, retryAt - Date.now());
+          }
+        } else {
+          delayMs = 1000 * 2 ** attempt;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+
+      return response;
+    };
+
+    const getRetryAfterSeconds = (response) => {
+      const retryAfterMs = response.headers.get("x-ms-retry-after-ms");
+      if (retryAfterMs !== null) {
+        const milliseconds = Number(retryAfterMs);
+        if (Number.isFinite(milliseconds) && milliseconds > 0) {
+          return Math.max(1, Math.ceil(milliseconds / 1000));
+        }
+      }
+
+      const retryAfter = response.headers.get("Retry-After");
+      if (retryAfter !== null) {
+        const seconds = Number(retryAfter);
+        if (Number.isFinite(seconds) && seconds > 0) {
+          return Math.max(1, Math.ceil(seconds));
+        }
+
+        const retryAt = Date.parse(retryAfter);
+        if (Number.isFinite(retryAt)) {
+          return Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+        }
+      }
+
+      return 30;
+    };
+
+    const microsoftReauthError = () => {
+      const error = new Error(
+        "Microsoft сесията е изтекла. Свържи Microsoft акаунта отново."
+      );
+      error.code = "MICROSOFT_REAUTH_REQUIRED";
+      return error;
+    };
+
+    const getMicrosoftAccessToken = async (
+      userId,
+      tokenRecord,
+      forceRefresh = false
+    ) => {
+      let currentToken = tokenRecord;
+
+      if (!currentToken || forceRefresh) {
+        currentToken = await env.DB.prepare(`
+          SELECT access_token, refresh_token, expires_at
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `)
+          .bind(userId)
+          .first();
+      }
+
+      if (!currentToken) return null;
+
+      const expiresAt = Number(currentToken.expires_at);
+      if (
+        !forceRefresh &&
+        typeof currentToken.access_token === "string" &&
+        currentToken.access_token &&
+        Number.isFinite(expiresAt) &&
+        expiresAt > Date.now() + 5 * 60 * 1000
+      ) {
+        return currentToken.access_token;
+      }
+
+      if (
+        typeof currentToken.refresh_token !== "string" ||
+        !currentToken.refresh_token ||
+        !env.MICROSOFT_CLIENT_ID ||
+        !env.MICROSOFT_CLIENT_SECRET
+      ) {
+        throw microsoftReauthError();
+      }
+
+      let refreshResponse;
+      try {
+        refreshResponse = await fetch(
+          "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            body: new URLSearchParams({
+              client_id: env.MICROSOFT_CLIENT_ID,
+              client_secret: env.MICROSOFT_CLIENT_SECRET,
+              grant_type: "refresh_token",
+              refresh_token: currentToken.refresh_token,
+              scope: microsoftScopes.join(" ")
+            })
+          }
+        );
+      } catch (error) {
+        console.error("Microsoft token refresh request failed", error);
+        throw microsoftReauthError();
+      }
+
+      let refreshedTokens;
+      try {
+        refreshedTokens = await refreshResponse.json();
+      } catch (error) {
+        console.error("Microsoft token refresh returned invalid JSON", error);
+        throw microsoftReauthError();
+      }
+
+      if (
+        !refreshResponse.ok ||
+        typeof refreshedTokens.access_token !== "string" ||
+        typeof refreshedTokens.expires_in !== "number"
+      ) {
+        console.error(
+          "Microsoft token refresh failed",
+          refreshResponse.status,
+          refreshedTokens.error
+        );
+        throw microsoftReauthError();
+      }
+
+      const refreshToken =
+        typeof refreshedTokens.refresh_token === "string" &&
+        refreshedTokens.refresh_token
+          ? refreshedTokens.refresh_token
+          : currentToken.refresh_token;
+
+      await env.DB.prepare(`
+        UPDATE microsoft_tokens
+        SET access_token = ?,
+            refresh_token = ?,
+            expires_at = ?,
+            updated_at = ?
+        WHERE user_id = ?
+      `)
+        .bind(
+          refreshedTokens.access_token,
+          refreshToken,
+          Date.now() + refreshedTokens.expires_in * 1000,
+          new Date().toISOString(),
+          userId
+        )
+        .run();
+
+      return refreshedTokens.access_token;
+    };
+
+    const fetchMicrosoftGraph = async (
+      userId,
+      input,
+      init,
+      initialAccessToken
+    ) => {
+      const fetchWithToken = (accessToken) => {
+        const headers = new Headers(init?.headers || {});
+        headers.set("Authorization", `Bearer ${accessToken}`);
+        return fetchGraphWithRetry(input, { ...init, headers });
+      };
+
+      let response = await fetchWithToken(initialAccessToken);
+      if (response.status !== 401) return response;
+
+      const refreshedAccessToken = await getMicrosoftAccessToken(
+        userId,
+        null,
+        true
+      );
+      if (!refreshedAccessToken) throw microsoftReauthError();
+
+      response = await fetchWithToken(refreshedAccessToken);
+      if (response.status === 401) throw microsoftReauthError();
+      return response;
+    };
+
+    const microsoftTodoErrorResponse = (error, fallbackMessage) => {
+      if (error?.code === "MICROSOFT_REAUTH_REQUIRED") {
+        return json(
+          { error: error.message, code: error.code },
+          401
+        );
+      }
+
+      console.error(error);
+      return json({ error: fallbackMessage }, 500);
+    };
+
+    const excelGraphResult = async (response, fallbackMessage) => {
+      let result = null;
+      if (response.status !== 204) {
+        try {
+          result = await response.json();
+        } catch (error) {
+          if (response.ok) throw error;
+        }
+      }
+
+      if (!response.ok) {
+        const error = new Error(
+          result?.error?.message || fallbackMessage
+        );
+        error.graphStatus = response.status;
+        if (response.status === 429) {
+          error.retryAfterSeconds = getRetryAfterSeconds(response);
+        }
+        throw error;
+      }
+
+      return result;
+    };
+
+    const excelErrorResponse = (error, fallbackMessage) => {
+      if (error?.code === "MICROSOFT_REAUTH_REQUIRED") {
+        return json(
+          { error: error.message, code: error.code },
+          401
+        );
+      }
+
+      if (error?.code === "MICROSOFT_ACCOUNT_NOT_CONNECTED") {
+        return json({ error: error.message }, 404);
+      }
+
+      if (Number.isInteger(error?.graphStatus)) {
+        const status = error.graphStatus === 429 ? 503 : error.graphStatus;
+        return json(
+          {
+            error: error.message || fallbackMessage,
+            ...(error.graphStatus === 429
+              ? { retryAfterSeconds: error.retryAfterSeconds || 30 }
+              : {})
+          },
+          status
+        );
+      }
+
+      if (Number.isInteger(error?.httpStatus)) {
+        return json({ error: error.message }, error.httpStatus);
+      }
+
+      console.error(error);
+      return json({ error: fallbackMessage }, 500);
+    };
+
+    const withExcelWorkbook = async (
+      userId,
+      workbookId,
+      persistChanges,
+      callback
+    ) => {
+      const tokenRecord = await env.DB.prepare(`
+        SELECT access_token, refresh_token, expires_at
+        FROM microsoft_tokens
+        WHERE user_id = ?
+        LIMIT 1
+      `)
+        .bind(userId)
+        .first();
+
+      if (!tokenRecord) {
+        const error = new Error("Няма свързан Microsoft акаунт.");
+        error.code = "MICROSOFT_ACCOUNT_NOT_CONNECTED";
+        throw error;
+      }
+
+      const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+      const workbookUrl =
+        `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(workbookId)}/workbook`;
+      const sessionResponse = await fetchMicrosoftGraph(
+        userId,
+        `${workbookUrl}/createSession`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ persistChanges })
+        },
+        accessToken
+      );
+      const session = await excelGraphResult(
+        sessionResponse,
+        "Неуспешно отваряне на Excel работната книга."
+      );
+
+      if (typeof session?.id !== "string" || !session.id) {
+        throw new Error("Microsoft Graph не върна Excel session ID.");
+      }
+
+      try {
+        return await callback({ workbookUrl, sessionId: session.id, accessToken });
+      } finally {
+        try {
+          const closeResponse = await fetchMicrosoftGraph(
+            userId,
+            `${workbookUrl}/closeSession`,
+            {
+              method: "POST",
+              headers: { "workbook-session-id": session.id }
+            },
+            accessToken
+          );
+          if (!closeResponse.ok) {
+            console.error(
+              "Could not close Excel workbook session",
+              closeResponse.status
+            );
+          }
+        } catch (error) {
+          console.error("Could not close Excel workbook session", error);
+        }
+      }
+    };
+
+    const excelWorkbookRequest = async (
+      userId,
+      workbookUrl,
+      sessionId,
+      accessToken,
+      path,
+      init = {}
+    ) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("workbook-session-id", sessionId);
+      return fetchMicrosoftGraph(
+        userId,
+        `${workbookUrl}${path}`,
+        { ...init, headers },
+        accessToken
+      );
+    };
+
+    const getDriveFiles = async (userId) => {
+      const tokenRecord = await env.DB.prepare(`
+        SELECT access_token, refresh_token, expires_at
+        FROM microsoft_tokens
+        WHERE user_id = ?
+        LIMIT 1
+      `)
+        .bind(userId)
+        .first();
+
+      if (!tokenRecord) {
+        const error = new Error("Няма свързан Microsoft акаунт.");
+        error.code = "MICROSOFT_ACCOUNT_NOT_CONNECTED";
+        throw error;
+      }
+
+      const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+      const folders = [
+        {
+          url: "https://graph.microsoft.com/v1.0/me/drive/root/children?$select=id,name,webUrl,size,lastModifiedDateTime,file,folder&$top=100",
+          depth: 0
+        }
+      ];
+      const files = [];
+      let folderCount = 0;
+      let truncated = false;
+
+      while (folders.length > 0) {
+        if (folderCount >= 50) {
+          truncated = true;
+          break;
+        }
+
+        const folder = folders.shift();
+        let nextUrl = folder.url;
+        let pageCount = 0;
+        folderCount += 1;
+
+        while (nextUrl && pageCount < 10) {
+          const response = await fetchMicrosoftGraph(
+            userId,
+            nextUrl,
+            {},
+            accessToken
+          );
+          const page = await excelGraphResult(
+            response,
+            "Неуспешно зареждане на OneDrive файловете."
+          );
+          const items = Array.isArray(page.value) ? page.value : [];
+          files.push(...items.filter((item) => item.file));
+          if (folder.depth < 4) {
+            items
+              .filter((item) => item.folder && item.id)
+              .forEach((item) => {
+                folders.push({
+                  url: `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(item.id)}/children?$select=id,name,webUrl,size,lastModifiedDateTime,file,folder&$top=100`,
+                  depth: folder.depth + 1
+                });
+              });
+          } else if (items.some((item) => item.folder)) {
+            truncated = true;
+          }
+          nextUrl = page["@odata.nextLink"] || "";
+          pageCount += 1;
+        }
+
+        if (nextUrl) truncated = true;
+      }
+
+      return { files, truncated };
+    };
+
+    const validateExcelAddress = (address, allowRange = true) => {
+      const cellPattern = "\\$?([A-Z]{1,3})\\$?(\\d+)";
+      const pattern = allowRange
+        ? new RegExp("^" + cellPattern + "(?::" + cellPattern + ")?$", "i")
+        : new RegExp("^" + cellPattern + "$", "i");
+      const match = pattern.exec(address);
+      if (!match) return false;
+
+      const validCell = (column, row) => {
+        let columnNumber = 0;
+        for (const character of column.toUpperCase()) {
+          columnNumber = columnNumber * 26 + character.charCodeAt(0) - 64;
+        }
+        const rowNumber = Number(row);
+        return columnNumber <= 16384 && rowNumber >= 1 && rowNumber <= 1048576;
+      };
+
+      const cellMatches = [...address.matchAll(/\$?([A-Z]{1,3})\$?(\d+)/gi)];
+      return cellMatches.length > 0 &&
+        cellMatches.every((cell) => validCell(cell[1], cell[2]));
+    };
+
+    const getExcelAddressCellCount = (address) => {
+      const cells = [...address.matchAll(/\$?([A-Z]{1,3})\$?(\d+)/gi)];
+      if (cells.length === 0) return 0;
+
+      const toColumnNumber = (column) =>
+        column.toUpperCase().split("").reduce(
+          (total, character) => total * 26 + character.charCodeAt(0) - 64,
+          0
+        );
+      const startColumn = toColumnNumber(cells[0][1]);
+      const startRow = Number(cells[0][2]);
+      const endColumn =
+        cells.length > 1 ? toColumnNumber(cells[1][1]) : startColumn;
+      const endRow = cells.length > 1 ? Number(cells[1][2]) : startRow;
+      if (endColumn < startColumn || endRow < startRow) return 0;
+      return (endColumn - startColumn + 1) * (endRow - startRow + 1);
+    };
+
+    const isValidExcelAddress = (address, allowRange = true) =>
+      validateExcelAddress(address, allowRange) &&
+      getExcelAddressCellCount(address) > 0;
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    const url = new URL(request.url);
+
+    if (request.method === "POST" && url.pathname === "/api/auth/register") {
+      const body = await readBody();
+
+      if (
+        !body ||
+        ![
+          body.name,
+          body.role,
+          body.googleEmail,
+          body.microsoftEmail,
+          body.password
+        ].every((value) => typeof value === "string" && value.trim())
+      ) {
+        return json({ error: "Всички полета са задължителни." }, 400);
+      }
+
+      try {
+        const id = crypto.randomUUID();
+        const passwordHash = await hashPassword(body.password);
+
+        await env.DB.prepare(`
+          INSERT INTO users (
+            id, name, role, google_email, microsoft_email, password_hash, created_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `)
+          .bind(
+            id,
+            body.name,
+            body.role,
+            body.googleEmail,
+            body.microsoftEmail,
+            passwordHash,
+            new Date().toISOString()
+          )
+          .run();
+
+        return json({ success: true });
+      } catch {
+        return json({ error: "Възникна грешка при регистрацията." }, 500);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/auth/login") {
+      const body = await readBody();
+
+      if (
+        !body ||
+        ![body.googleEmail, body.microsoftEmail, body.password]
+          .every((value) => typeof value === "string" && value.length > 0)
+      ) {
+        return json({ error: "Невалиден имейл или парола." }, 400);
+      }
+
+      try {
+        const passwordHash = await hashPassword(body.password);
+        const user = await env.DB.prepare(`
+          SELECT id, name, role, google_email, microsoft_email
+          FROM users
+          WHERE google_email = ?
+            AND microsoft_email = ?
+            AND password_hash = ?
+          LIMIT 1
+        `)
+          .bind(body.googleEmail, body.microsoftEmail, passwordHash)
+          .first();
+
+        if (!user) {
+          return json({ error: "Невалиден имейл или парола." }, 401);
+        }
+
+        return json({
+          success: true,
+          user: {
+            id: user.id,
+            name: user.name,
+            role: user.role,
+            email: {
+              google: user.google_email,
+              microsoft: user.microsoft_email
+            },
+            googleEmail: user.google_email,
+            microsoftEmail: user.microsoft_email
+          }
+        });
+      } catch {
+        return json({ error: "Възникна грешка при вход." }, 500);
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/auth/microsoft/login") {
+      const email = url.searchParams.get("email")?.trim().toLowerCase();
+
+      if (
+        !email ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      ) {
+        return json({ error: "Липсва валиден имейл." }, 400);
+      }
+
+      if (
+        !env.MICROSOFT_TENANT_ID ||
+        !env.MICROSOFT_CLIENT_ID ||
+        !env.MICROSOFT_CLIENT_SECRET ||
+        !env.MICROSOFT_REDIRECT_URI
+      ) {
+        return json(
+          { error: "Microsoft OAuth не е конфигуриран." },
+          503
+        );
+      }
+
+      try {
+        const matchingUsers = await env.DB.prepare(`
+          SELECT id
+          FROM users
+          WHERE lower(microsoft_email) = ?
+          LIMIT 2
+        `)
+          .bind(email)
+          .all();
+
+        if (matchingUsers.results.length !== 1) {
+          return json(
+            { error: "Няма единствен потребител с този Microsoft имейл." },
+            404
+          );
+        }
+
+        const userId = matchingUsers.results[0].id;
+        const stateBytes = crypto.getRandomValues(new Uint8Array(32));
+        const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+        const state = encodeBase64Url(stateBytes);
+        const codeVerifier = encodeBase64Url(verifierBytes);
+        const challengeDigest = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(codeVerifier)
+        );
+        const codeChallenge = encodeBase64Url(
+          new Uint8Array(challengeDigest)
+        );
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+
+        await env.DB.prepare(`
+          DELETE FROM microsoft_oauth_states
+          WHERE expires_at <= ?
+        `)
+          .bind(Date.now())
+          .run();
+
+        await env.DB.prepare(`
+          INSERT INTO microsoft_oauth_states (
+            state, user_id, email, code_verifier, expires_at
+          )
+          VALUES (?, ?, ?, ?, ?)
+        `)
+          .bind(state, userId, email, codeVerifier, expiresAt)
+          .run();
+
+        const authUrl = new URL(
+          `https://login.microsoftonline.com/${"common"}/oauth2/v2.0/authorize`
+        );
+
+        authUrl.search = new URLSearchParams({
+          client_id: env.MICROSOFT_CLIENT_ID,
+          response_type: "code",
+          redirect_uri: env.MICROSOFT_REDIRECT_URI,
+          response_mode: "query",
+          scope: microsoftScopes.join(" "),
+          state,
+          code_challenge: codeChallenge,
+          code_challenge_method: "S256"
+        });
+
+        return Response.redirect(authUrl.toString(), 302);
+      } catch {
+        return json(
+          { error: "Възникна грешка при започване на Microsoft OAuth." },
+          500
+        );
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/auth/microsoft/callback"
+    ) {
+      if (
+        !env.MICROSOFT_TENANT_ID ||
+        !env.MICROSOFT_CLIENT_ID ||
+        !env.MICROSOFT_CLIENT_SECRET ||
+        !env.MICROSOFT_REDIRECT_URI
+      ) {
+        return json(
+          { error: "Microsoft OAuth не е конфигуриран." },
+          503
+        );
+      }
+
+      const stateValue = url.searchParams.get("state");
+
+      if (!stateValue) {
+        return json({ error: "Липсва OAuth state." }, 400);
+      }
+
+      try {
+        const oauthState = await env.DB.prepare(`
+          SELECT user_id, email, code_verifier
+          FROM microsoft_oauth_states
+          WHERE state = ?
+            AND expires_at > ?
+        `)
+        .bind(stateValue, Date.now())
+        .first();
+
+        if (!oauthState) {
+          return json(
+            { error: "OAuth сесията е невалидна или е изтекла." },
+            400
+          );
+        }
+
+        await env.DB.prepare(`
+          DELETE FROM microsoft_oauth_states
+          WHERE state = ?
+        `)
+        .bind(stateValue)
+        .run();
+
+        if (!oauthState) {
+          return json(
+            { error: "OAuth сесията е невалидна или е изтекла." },
+            400
+          );
+        }
+
+        const oauthError = url.searchParams.get("error");
+        if (oauthError) {
+          return json(
+            { error: "Microsoft отказа удостоверяването." },
+            400
+          );
+        }
+
+        const code = url.searchParams.get("code");
+        if (!code) {
+          return json(
+            { error: "Липсва authorization code." },
+            400
+          );
+        }
+
+        const tokenResponse = await fetch(
+          "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            body: new URLSearchParams({
+              client_id: env.MICROSOFT_CLIENT_ID,
+              client_secret: env.MICROSOFT_CLIENT_SECRET,
+              code,
+              redirect_uri: env.MICROSOFT_REDIRECT_URI,
+              grant_type: "authorization_code",
+              code_verifier: oauthState.code_verifier
+            })
+          }
+        );
+
+        if (!tokenResponse.ok) {
+          return json(
+            { error: "Microsoft не успя да издаде токен." },
+            502
+          );
+        }
+
+        const tokenData = await tokenResponse.json();
+
+        if (
+          typeof tokenData.access_token !== "string" ||
+          typeof tokenData.refresh_token !== "string" ||
+          typeof tokenData.expires_in !== "number"
+        ) {
+          return json(
+            { error: "Microsoft върна невалиден token response." },
+            502
+          );
+        }
+
+        const graphResponse = await fetchGraphWithRetry(
+          "https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName",
+          {
+            headers: {
+              Authorization: `Bearer ${tokenData.access_token}`
+            }
+          }
+        );
+
+        if (!graphResponse.ok) {
+          return json(
+            { error: "Неуспешна проверка на Microsoft профила." },
+            502
+          );
+        }
+
+        const microsoftProfile = await graphResponse.json();
+        const microsoftEmail = (
+          microsoftProfile.mail ||
+          microsoftProfile.userPrincipalName ||
+          ""
+        )
+          .trim()
+          .toLowerCase();
+
+        if (!microsoftEmail || microsoftEmail !== oauthState.email) {
+          return json(
+            { error: "Microsoft имейлът не съвпада с подадения имейл." },
+            403
+          );
+        }
+
+        const user = await env.DB.prepare(`
+          SELECT id
+          FROM users
+          WHERE id = ?
+            AND lower(microsoft_email) = ?
+          LIMIT 1
+        `)
+          .bind(oauthState.user_id, oauthState.email)
+          .first();
+
+        if (!user) {
+          return json(
+            { error: "Не е намерен съответстващ потребителски акаунт." },
+            404
+          );
+        }
+
+        const existingTokenOwner = await env.DB.prepare(`
+          SELECT user_id
+          FROM microsoft_tokens
+          WHERE lower(microsoft_email) = ?
+            AND user_id != ?
+          LIMIT 1
+        `)
+          .bind(oauthState.email, oauthState.user_id)
+          .first();
+
+        if (existingTokenOwner) {
+          return json(
+            { error: "Този Microsoft акаунт вече е свързан с друг потребител." },
+            409
+          );
+        }
+
+        await env.DB.prepare(`
+          INSERT INTO microsoft_tokens (
+            user_id,
+            microsoft_email,
+            microsoft_subject,
+            access_token,
+            refresh_token,
+            expires_at,
+            updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            microsoft_email = excluded.microsoft_email,
+            microsoft_subject = excluded.microsoft_subject,
+            access_token = excluded.access_token,
+            refresh_token = excluded.refresh_token,
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at
+        `)
+          .bind(
+            oauthState.user_id,
+            microsoftEmail,
+            microsoftProfile.id || null,
+            tokenData.access_token,
+            tokenData.refresh_token,
+            Date.now() + tokenData.expires_in * 1000,
+            new Date().toISOString()
+          )
+          .run();
+
+        return Response.redirect(
+          "https://nobohjj.github.io/edunex/dashboard.html",
+          302
+        );
+      } catch {
+        return json(
+          { error: "Възникна грешка при Microsoft OAuth callback." },
+          500
+        );
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/dify/chat") {
+      const body = await readBody();
+
+      if (!body || typeof body.message !== "string" || !body.message.trim()) {
+        return json({ error: "Липсва съобщение." }, 400);
+      }
+
+      if (typeof body.userId !== "string" || !body.userId.trim()) {
+        return json({ error: "Липсва потребител." }, 400);
+      }
+
+      if (!env.DIFY_API_KEY) {
+        return json({ error: "Dify API ключът не е конфигуриран." }, 503);
+      }
+
+      try {
+        const response = await fetch("https://api.dify.ai/v1/chat-messages", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${env.DIFY_API_KEY}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            inputs: {},
+            query: body.message,
+            response_mode: "blocking",
+            conversation_id: "",
+            user: body.userId.trim()
+          })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          return json(
+            { error: result.message || "Грешка при заявката към Dify." },
+            response.status
+          );
+        }
+
+        return json({ answer: result.answer });
+      } catch {
+        return json({ error: "Възникна грешка при заявката към Dify." }, 500);
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/tasks") {
+      const userId = url.searchParams.get("userId");
+
+      if (!userId || !userId.trim()) {
+        return json({ error: "Липсва потребител." }, 400);
+      }
+
+      try {
+        const result = await env.DB.prepare(`
+          SELECT *
+          FROM tasks
+          WHERE user_id = ?
+          ORDER BY created_at DESC
+        `)
+          .bind(userId.trim())
+          .all();
+
+        return json({ tasks: result.results });
+      } catch {
+        return json(
+          { error: "Възникна грешка при зареждане на задачите." },
+          500
+        );
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/tasks") {
+      const body = await readBody();
+
+      if (typeof body?.title !== "string" || !body.title.trim()) {
+        return json({ error: "Липсва заглавие на задачата." }, 400);
+      }
+
+      if (typeof body.userId !== "string" || !body.userId.trim()) {
+        return json({ error: "Липсва потребител." }, 400);
+      }
+
+      try {
+        const user = await env.DB.prepare(`
+          SELECT id
+          FROM users
+          WHERE id = ?
+          LIMIT 1
+        `)
+          .bind(body.userId.trim())
+          .first();
+
+        if (!user) {
+          return json({ error: "Потребителят не съществува." }, 404);
+        }
+
+        await env.DB.prepare(`
+          INSERT INTO tasks (id, user_id, title, status, created_at)
+          VALUES (?, ?, ?, ?, ?)
+        `)
+          .bind(
+            crypto.randomUUID(),
+            body.userId.trim(),
+            body.title.trim(),
+            "todo",
+            new Date().toISOString()
+          )
+          .run();
+
+        return json({ success: true });
+      } catch {
+        return json(
+          { error: "Възникна грешка при създаване на задачата." },
+          500
+        );
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/todo/lists"
+    ) {
+      const body = await readBody();
+      const userId =
+        typeof body?.userId === "string" ? body.userId.trim() : "";
+      const displayName =
+        typeof body?.displayName === "string" ? body.displayName.trim() : "";
+
+      if (!userId || !displayName || displayName.length > 255) {
+        return json(
+          { error: "Въведете име на списъка до 255 символа." },
+          400
+        );
+      }
+
+      try {
+        const tokenRecord = await env.DB.prepare(`
+          SELECT access_token, refresh_token, expires_at
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `)
+          .bind(userId)
+          .first();
+
+        if (!tokenRecord) {
+          return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        }
+
+        const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+
+        const graphResponse = await fetchMicrosoftGraph(
+          userId,
+          "https://graph.microsoft.com/v1.0/me/todo/lists",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ displayName })
+          },
+          accessToken
+        );
+        const result = await graphResponse.json();
+
+        if (!graphResponse.ok) {
+          const status =
+            graphResponse.status === 429 ? 503 : graphResponse.status;
+          return json(
+            {
+              error:
+                graphResponse.status === 429
+                  ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+                  : result.error?.message ||
+                    "Неуспешно създаване на Microsoft To Do списък.",
+              ...(graphResponse.status === 429
+                ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+                : {})
+            },
+            status
+          );
+        }
+
+        return json({ list: result }, 201);
+      } catch (error) {
+        return microsoftTodoErrorResponse(
+          error,
+          "Възникна грешка при създаване на списък."
+        );
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/todo/lists"
+    ) {
+      const userId = url.searchParams.get("userId");
+
+      if (!userId || !userId.trim()) {
+        return json(
+          {
+            error: "Липсва потребител."
+          },
+          400
+        );
+      }
+
+      try {
+        const tokenRecord =
+          await env.DB.prepare(`
+            SELECT access_token, refresh_token, expires_at
+            FROM microsoft_tokens
+            WHERE user_id = ?
+            LIMIT 1
+          `)
+          .bind(userId.trim())
+          .first();
+
+        if (!tokenRecord) {
+          return json(
+            {
+              error: "Няма свързан Microsoft акаунт."
+            },
+            404
+          );
+        }
+
+        const accessToken = await getMicrosoftAccessToken(userId.trim(), tokenRecord);
+
+        const graphResponse =
+          await fetchMicrosoftGraph(
+            userId.trim(),
+            "https://graph.microsoft.com/v1.0/me/todo/lists",
+            {
+              headers: {
+                Authorization:
+                  `Bearer ${accessToken}`
+              }
+            },
+            accessToken
+          );
+
+        const result =
+          await graphResponse.json();
+
+        if (!graphResponse.ok) {
+          const status =
+            graphResponse.status === 429 ? 503 : graphResponse.status;
+          return json(
+            {
+              error:
+                graphResponse.status === 429
+                  ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+                  : result.error?.message || "Microsoft Graph грешка.",
+              ...(graphResponse.status === 429
+                ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+                : {})
+            },
+            status
+          );
+        }
+
+        return json({
+          lists: result.value || []
+        });
+      } catch (error) {
+        return microsoftTodoErrorResponse(
+          error,
+          "Неуспешно зареждане на Microsoft To Do списъците."
+        );
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/todo/tasks"
+    ) {
+      const body = await readBody();
+      const userId =
+        typeof body?.userId === "string" ? body.userId.trim() : "";
+      const listId =
+        typeof body?.listId === "string" ? body.listId.trim() : "";
+      const title =
+        typeof body?.title === "string" ? body.title.trim() : "";
+
+      if (!userId || !listId || !title || title.length > 255) {
+        return json(
+          { error: "Изберете списък и въведете задача до 255 символа." },
+          400
+        );
+      }
+
+      try {
+        const tokenRecord = await env.DB.prepare(`
+          SELECT access_token, refresh_token, expires_at
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `)
+          .bind(userId)
+          .first();
+
+        if (!tokenRecord) {
+          return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        }
+
+        const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+        const graphResponse = await fetchMicrosoftGraph(
+          userId,
+          `https://graph.microsoft.com/v1.0/me/todo/lists/${encodeURIComponent(listId)}/tasks`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title })
+          },
+          accessToken
+        );
+        const result = await graphResponse.json();
+
+        if (!graphResponse.ok) {
+          const status = graphResponse.status === 429 ? 503 : graphResponse.status;
+          return json(
+            {
+              error:
+                graphResponse.status === 429
+                  ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+                  : result.error?.message ||
+                    "Неуспешно създаване на Microsoft To Do задача.",
+              ...(graphResponse.status === 429
+                ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+                : {})
+            },
+            status
+          );
+        }
+
+        return json({ task: result }, 201);
+      } catch (error) {
+        return microsoftTodoErrorResponse(
+          error,
+          "Възникна грешка при създаване на задача."
+        );
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/todo/tasks/status"
+    ) {
+      const body = await readBody();
+      const userId =
+        typeof body?.userId === "string" ? body.userId.trim() : "";
+      const listId =
+        typeof body?.listId === "string" ? body.listId.trim() : "";
+      const taskId =
+        typeof body?.taskId === "string" ? body.taskId.trim() : "";
+      const taskStatus = body?.status;
+
+      if (
+        !userId ||
+        !listId ||
+        !taskId ||
+        !["completed", "notStarted"].includes(taskStatus)
+      ) {
+        return json({ error: "Невалидни данни за промяна на задачата." }, 400);
+      }
+
+      try {
+        const tokenRecord = await env.DB.prepare(`
+          SELECT access_token, refresh_token, expires_at
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `)
+          .bind(userId)
+          .first();
+
+        if (!tokenRecord) {
+          return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        }
+
+        const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+        const graphResponse = await fetchMicrosoftGraph(
+          userId,
+          `https://graph.microsoft.com/v1.0/me/todo/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: taskStatus })
+          },
+          accessToken
+        );
+        const result =
+          graphResponse.status === 204 ? null : await graphResponse.json();
+
+        if (!graphResponse.ok) {
+          const status = graphResponse.status === 429 ? 503 : graphResponse.status;
+          return json(
+            {
+              error:
+                graphResponse.status === 429
+                  ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+                  : result?.error?.message ||
+                    "Неуспешна промяна на статуса на задачата.",
+              ...(graphResponse.status === 429
+                ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+                : {})
+            },
+            status
+          );
+        }
+
+        return json({ success: true, task: result });
+      } catch (error) {
+        return microsoftTodoErrorResponse(
+          error,
+          "Възникна грешка при промяна на задачата."
+        );
+      }
+    }
+
+if (
+  request.method === "POST" &&
+  url.pathname === "/api/microsoft/todo/tasks/delete"
+) {
+  const body = await readBody();
+  const userId =
+    typeof body?.userId === "string" ? body.userId.trim() : "";
+  const listId =
+    typeof body?.listId === "string" ? body.listId.trim() : "";
+  const taskId =
+    typeof body?.taskId === "string" ? body.taskId.trim() : "";
+
+  if (!userId || !listId || !taskId) {
+    return json({ error: "Липсват данни за изтриване на задачата." }, 400);
+  }
+
+  try {
+    const tokenRecord = await env.DB.prepare(`
+      SELECT access_token, refresh_token, expires_at
+      FROM microsoft_tokens
+      WHERE user_id = ?
+      LIMIT 1
+    `)
+      .bind(userId)
+      .first();
+
+    if (!tokenRecord) {
+      return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+    }
+
+    const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+    const graphResponse = await fetchMicrosoftGraph(
+      userId,
+      `https://graph.microsoft.com/v1.0/me/todo/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`,
+      { method: "DELETE" },
+      accessToken
+    );
+
+    if (!graphResponse.ok) {
+      const result = await graphResponse.json();
+      const status =
+        graphResponse.status === 429 ? 503 : graphResponse.status;
+
+      return json(
+        {
+          error:
+            graphResponse.status === 429
+              ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+              : result.error?.message ||
+                "Неуспешно изтриване на задачата.",
+          ...(graphResponse.status === 429
+            ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+            : {})
+        },
+        status
+      );
+    }
+
+    return json({ success: true });
+  } catch (error) {
+    return microsoftTodoErrorResponse(
+      error,
+      "Възникна грешка при изтриване на задачата."
+    );
+  }
+}
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/todo/tasks"
+    ) {
+      const userId = url.searchParams.get("userId");
+      const listId = url.searchParams.get("listId");
+      if (!userId || !listId) {
+        return json({ error: "Липсват параметри." }, 400);
+      }
+
+      try {
+        const tokenRecord = await env.DB.prepare(`
+          SELECT access_token, refresh_token, expires_at
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `)
+          .bind(userId)
+          .first();
+        if (!tokenRecord) {
+          return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        }
+
+        const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+        const graphResponse = await fetchMicrosoftGraph(
+          userId,
+          `https://graph.microsoft.com/v1.0/me/todo/lists/${encodeURIComponent(listId)}/tasks`,
+          { headers: { Authorization: `Bearer ${accessToken}` } },
+          accessToken
+        );
+        const result = await graphResponse.json();
+        if (!graphResponse.ok) {
+          const status = graphResponse.status === 429 ? 503 : graphResponse.status;
+          return json(
+            {
+              error:
+                graphResponse.status === 429
+                  ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+                  : result.error?.message,
+              ...(graphResponse.status === 429
+                ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+                : {})
+            },
+            status
+          );
+        }
+        return json({ tasks: result.value || [] });
+      } catch (error) {
+        return microsoftTodoErrorResponse(error, "Неуспешно зареждане на задачите.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/excel/files"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+
+      try {
+        const result = await getDriveFiles(userId);
+        return json(result);
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно зареждане на OneDrive файловете.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/excel/workbooks"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+
+      try {
+        const { files, truncated } = await getDriveFiles(userId);
+        const workbooks = files.filter((file) =>
+          /\.(xlsx|xlsm|xlsb)$/i.test(file.name || "")
+        );
+        return json({ workbooks, truncated });
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно зареждане на Excel работните книги.");
+      }
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/microsoft/excel/worksheets"
+    ) {
+      const userId = url.searchParams.get("userId")?.trim();
+      const workbookId = url.searchParams.get("workbookId")?.trim();
+      if (!userId || !workbookId) {
+        return json({ error: "Липсват данни за работната книга." }, 400);
+      }
+
+      try {
+        const worksheets = await withExcelWorkbook(
+          userId,
+          workbookId,
+          false,
+          async ({ workbookUrl, sessionId, accessToken }) => {
+            const response = await excelWorkbookRequest(
+              userId,
+              workbookUrl,
+              sessionId,
+              accessToken,
+              "/worksheets?$select=id,name,position,visibility"
+            );
+            const result = await excelGraphResult(
+              response,
+              "Неуспешно зареждане на работните листове."
+            );
+            return result.value || [];
+          }
+        );
+        return json({ worksheets });
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно зареждане на работните листове.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/excel/worksheets"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const workbookId = typeof body?.workbookId === "string" ? body.workbookId.trim() : "";
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      if (
+        !userId ||
+        !workbookId ||
+        !name ||
+        name.length > 31 ||
+        /[\[\]:*?/\\]/.test(name) ||
+        name.startsWith("'") ||
+        name.endsWith("'")
+      ) {
+        return json({ error: "Въведи валидно име на работния лист (до 31 символа)." }, 400);
+      }
+
+      try {
+        const worksheet = await withExcelWorkbook(
+          userId,
+          workbookId,
+          true,
+          async ({ workbookUrl, sessionId, accessToken }) => {
+            const response = await excelWorkbookRequest(
+              userId,
+              workbookUrl,
+              sessionId,
+              accessToken,
+              "/worksheets/add",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name })
+              }
+            );
+            return excelGraphResult(response, "Неуспешно създаване на работен лист.");
+          }
+        );
+        return json({ success: true, worksheet }, 201);
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно създаване на работен лист.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/excel/read"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const workbookId = typeof body?.workbookId === "string" ? body.workbookId.trim() : "";
+      const worksheetId = typeof body?.worksheetId === "string" ? body.worksheetId.trim() : "";
+      const address = typeof body?.address === "string" ? body.address.trim().toUpperCase() : "";
+      if (!userId || !workbookId || !worksheetId || (address && !isValidExcelAddress(address))) {
+        return json({ error: "Избери работна книга и лист и въведи валиден диапазон." }, 400);
+      }
+      if (address && getExcelAddressCellCount(address) > 20000) {
+        return json({ error: "Диапазонът е твърде голям за прочитане (максимум 20000 клетки)." }, 413);
+      }
+
+      try {
+        const data = await withExcelWorkbook(
+          userId,
+          workbookId,
+          false,
+          async ({ workbookUrl, sessionId, accessToken }) => {
+            const path = address
+              ? `/range(address='${address}')`
+              : "/usedRange(valuesOnly=true)";
+            const response = await excelWorkbookRequest(
+              userId,
+              workbookUrl,
+              sessionId,
+              accessToken,
+              `/worksheets/${encodeURIComponent(worksheetId)}${path}`
+            );
+            const result = await excelGraphResult(response, "Неуспешно прочитане на данните от листа.");
+            const values = Array.isArray(result.values) ? result.values : [];
+            const cellCount = values.reduce(
+              (total, row) => total + (Array.isArray(row) ? row.length : 0),
+              0
+            );
+            if (cellCount > 20000) {
+              const error = new Error(
+                "Използваният диапазон е твърде голям за прочитане. Въведи по-малък диапазон."
+              );
+              error.httpStatus = 413;
+              throw error;
+            }
+            return { values, address: result.address || address };
+          }
+        );
+        return json(data);
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно прочитане на данните от листа.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/excel/write"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const workbookId = typeof body?.workbookId === "string" ? body.workbookId.trim() : "";
+      const worksheetId = typeof body?.worksheetId === "string" ? body.worksheetId.trim() : "";
+      const address = typeof body?.address === "string" ? body.address.trim().toUpperCase() : "";
+      const values = body?.values;
+      const cellCount = Array.isArray(values)
+        ? values.reduce((total, row) => total + (Array.isArray(row) ? row.length : 0), 0)
+        : 0;
+      const rowWidth = Array.isArray(values?.[0]) ? values[0].length : 0;
+      const valuesValid =
+        Array.isArray(values) &&
+        values.length > 0 &&
+        rowWidth > 0 &&
+        values.every((row) =>
+          Array.isArray(row) &&
+          row.length === rowWidth &&
+          row.every((value) =>
+            value === null ||
+            typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean"
+          )
+        );
+      if (!userId || !workbookId || !worksheetId || !isValidExcelAddress(address, false) || !valuesValid || cellCount > 5000) {
+        return json({ error: "Невалидни данни за запис (максимум 5000 клетки)." }, 400);
+      }
+
+      try {
+        await withExcelWorkbook(
+          userId,
+          workbookId,
+          true,
+          async ({ workbookUrl, sessionId, accessToken }) => {
+            const response = await excelWorkbookRequest(
+              userId,
+              workbookUrl,
+              sessionId,
+              accessToken,
+              `/worksheets/${encodeURIComponent(worksheetId)}/range(address='${address}')`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ values })
+              }
+            );
+            await excelGraphResult(response, "Неуспешен запис на данните в работния лист.");
+          }
+        );
+        return json({ success: true, address });
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешен запис на данните в работния лист.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/excel/clear"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const workbookId = typeof body?.workbookId === "string" ? body.workbookId.trim() : "";
+      const worksheetId = typeof body?.worksheetId === "string" ? body.worksheetId.trim() : "";
+      const address = typeof body?.address === "string" ? body.address.trim().toUpperCase() : "";
+      if (!userId || !workbookId || !worksheetId || !isValidExcelAddress(address)) {
+        return json({ error: "Избери работна книга, лист и валиден диапазон." }, 400);
+      }
+      if (getExcelAddressCellCount(address) > 100000) {
+        return json({ error: "Диапазонът е твърде голям за изчистване (максимум 100000 клетки)." }, 413);
+      }
+
+      try {
+        await withExcelWorkbook(
+          userId,
+          workbookId,
+          true,
+          async ({ workbookUrl, sessionId, accessToken }) => {
+            const response = await excelWorkbookRequest(
+              userId,
+              workbookUrl,
+              sessionId,
+              accessToken,
+              `/worksheets/${encodeURIComponent(worksheetId)}/range(address='${address}')/clear`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ applyTo: "Contents" })
+              }
+            );
+            await excelGraphResult(response, "Неуспешно изчистване на диапазона.");
+          }
+        );
+        return json({ success: true, address });
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно изчистване на диапазона.");
+      }
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/excel/search"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const workbookId = typeof body?.workbookId === "string" ? body.workbookId.trim() : "";
+      const worksheetId = typeof body?.worksheetId === "string" ? body.worksheetId.trim() : "";
+      const query = typeof body?.query === "string" ? body.query.trim() : "";
+      const address = typeof body?.address === "string" ? body.address.trim().toUpperCase() : "";
+      if (!userId || !workbookId || !worksheetId || !query || (address && !isValidExcelAddress(address))) {
+        return json({ error: "Въведи текст за търсене и избери работна книга и лист." }, 400);
+      }
+      if (address && getExcelAddressCellCount(address) > 50000) {
+        return json({ error: "Диапазонът е твърде голям за търсене (максимум 50000 клетки)." }, 413);
+      }
+
+      try {
+        const result = await withExcelWorkbook(
+          userId,
+          workbookId,
+          false,
+          async ({ workbookUrl, sessionId, accessToken }) => {
+            const rangePath = address
+              ? `/range(address='${address}')`
+              : "/usedRange(valuesOnly=true)";
+            const response = await excelWorkbookRequest(
+              userId,
+              workbookUrl,
+              sessionId,
+              accessToken,
+              `/worksheets/${encodeURIComponent(worksheetId)}${rangePath}`
+            );
+            const data = await excelGraphResult(response, "Неуспешно търсене в работния лист.");
+            const values = Array.isArray(data.values) ? data.values : [];
+            const columnCount = values.reduce(
+              (maximum, row) => Math.max(maximum, Array.isArray(row) ? row.length : 0),
+              0
+            );
+            const cellCount = values.length * columnCount;
+            if (cellCount > 50000) {
+              const error = new Error("Използваният диапазон е твърде голям за търсене. Въведи по-малък диапазон.");
+              error.httpStatus = 413;
+              throw error;
+            }
+
+            const rangeAddress = (data.address || address || "").split("!").pop();
+            const firstCell = /^\$?([A-Z]{1,3})\$?(\d+)/i.exec(rangeAddress);
+            let startColumn = 1;
+            let startRow = 1;
+            if (firstCell) {
+              startColumn = firstCell[1].toUpperCase().split("").reduce(
+                (total, character) => total * 26 + character.charCodeAt(0) - 64,
+                0
+              );
+              startRow = Number(firstCell[2]);
+            }
+            const columnName = (columnNumber) => {
+              let value = columnNumber;
+              let label = "";
+              while (value > 0) {
+                const remainder = (value - 1) % 26;
+                label = String.fromCharCode(65 + remainder) + label;
+                value = Math.floor((value - 1) / 26);
+              }
+              return label;
+            };
+            const matches = [];
+            let truncated = false;
+            const needle = query.toLowerCase();
+
+            for (let rowIndex = 0; rowIndex < values.length; rowIndex += 1) {
+              const row = Array.isArray(values[rowIndex]) ? values[rowIndex] : [];
+              for (let columnIndex = 0; columnIndex < row.length; columnIndex += 1) {
+                const value = row[columnIndex];
+                if (value !== null && value !== undefined && String(value).toLowerCase().includes(needle)) {
+                  if (matches.length === 100) {
+                    truncated = true;
+                    break;
+                  }
+                  matches.push({
+                    address: `${columnName(startColumn + columnIndex)}${startRow + rowIndex}`,
+                    row: startRow + rowIndex,
+                    column: columnName(startColumn + columnIndex),
+                    value: String(value)
+                  });
+                }
+              }
+              if (truncated) break;
+            }
+            return { matches, truncated };
+          }
+        );
+        return json(result);
+      } catch (error) {
+        return excelErrorResponse(error, "Неуспешно търсене в работния лист.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/test-todo") {
+      return json({ todoEndpointLoaded: true });
+    }
+
+    return json({ error: "Няма такъв endpoint." }, 404);
+  }
+};
+
