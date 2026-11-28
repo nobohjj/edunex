@@ -416,7 +416,19 @@ async function postMicrosoftTodo(endpoint, body) {
   const result = await response.json();
 
   if (!response.ok) {
-    throw new Error(result.error || "Неуспешна заявка към Microsoft To Do.");
+    const errorMessage =
+      typeof result.error === "string"
+        ? result.error
+        : result.error?.message || "Неуспешна заявка към Microsoft To Do.";
+
+    if (
+      response.status === 429 ||
+      errorMessage.includes("The app or user has been throttled.")
+    ) {
+      window.setTimeout(() => window.location.reload(), 1000);
+    }
+
+    throw new Error(errorMessage);
   }
 
   return result;
