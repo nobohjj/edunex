@@ -368,8 +368,6 @@ document
     const currentUser =
       await currentUserPromise;
 
-    console.log(currentUser);
-
     alert(JSON.stringify(currentUser));
 
   });
