@@ -396,7 +396,13 @@ const difyMessages =
   document.getElementById("dify-messages");
 
 if (difyForm) {
+  difyForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+  });
 
+  /* The AI assistant is temporarily unavailable. */
+
+  /*
   difyForm.addEventListener(
     "submit",
     async (event) => {
@@ -462,6 +468,7 @@ if (difyForm) {
 
     }
   );
+  */
 
 }
 
