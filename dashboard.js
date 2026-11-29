@@ -1797,6 +1797,37 @@ document.getElementById("outlook-delete-event")?.addEventListener("click", (even
   }),
 );
 
+function formatOutlookScheduleResults(schedules) {
+  if (!Array.isArray(schedules) || !schedules.length) {
+    return "Няма върнати данни за заетост.";
+  }
+
+  return schedules.map((schedule) => {
+    const email = schedule.scheduleId || "Неизвестен имейл";
+
+    if (schedule.error) {
+      const message = String(schedule.error.message || "Неуспешна проверка на заетостта.");
+      if (/unable to resolve|active directory object/i.test(message)) {
+        return `${email}\nГрешка: имейл адресът не е намерен в Microsoft 365 каталога. Провери дали адресът е коректен и принадлежи на организацията.`;
+      }
+      return `${email}\nГрешка: ${message}`;
+    }
+
+    if (!schedule.scheduleItems?.length) {
+      return `${email}\nНяма натоварени периоди за избрания диапазон.`;
+    }
+
+    const items = schedule.scheduleItems.map((item) => {
+      const start = formatMicrosoftDate(item.start?.dateTime);
+      const end = formatMicrosoftDate(item.end?.dateTime);
+      const status = item.status || "натоварен";
+      return `• ${start} – ${end} (${status})`;
+    });
+
+    return `${email}\n${items.join("\n")}`;
+  }).join("\n\n");
+}
+
 document.getElementById("outlook-schedule-form")?.addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1818,9 +1849,14 @@ document.getElementById("outlook-schedule-form")?.addEventListener("submit", (ev
       method: "POST",
       body: { schedules, startDateTime, endDateTime },
     });
-    document.getElementById("outlook-schedule-results").textContent =
-      JSON.stringify(result.schedules, null, 2);
-    outlookCalendarStatus.textContent = "Заетостта е заредена.";
+    const formattedResults = formatOutlookScheduleResults(result.schedules);
+    document.getElementById("outlook-schedule-results").textContent = formattedResults;
+
+    const hasError = Array.isArray(result.schedules) &&
+      result.schedules.some((schedule) => schedule.error);
+    outlookCalendarStatus.textContent = hasError
+      ? "Проверката за заетост завърши с грешка за поне един имейл."
+      : "Заетостта е заредена.";
   });
 });
 
