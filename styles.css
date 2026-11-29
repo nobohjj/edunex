@@ -1162,6 +1162,14 @@ footer {
   gap: 16px;
 }
 
+.outlook-event-results-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.outlook-event-results-grid #outlook-event-form {
+  width: 100%;
+}
+
 .m365-results {
   display: grid;
   gap: 12px;
