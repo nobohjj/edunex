@@ -262,7 +262,6 @@ export default {
       if (!refreshedAccessToken) throw microsoftReauthError();
 
       response = await fetchWithToken(refreshedAccessToken);
-      if (response.status === 401) throw microsoftReauthError();
       return response;
     };
 
@@ -397,16 +396,6 @@ export default {
         return json({ error: error.message }, 404);
       }
       if (Number.isInteger(error?.graphStatus)) {
-        if (error.graphStatus === 403) {
-          return json(
-            {
-              error: "Microsoft не е дал разрешение за Teams. Излез и свържи Microsoft акаунта отново, за да одобриш Teams достъпа.",
-              graphStatus: error.graphStatus,
-              ...(error.graphCode ? { graphCode: error.graphCode } : {})
-            },
-            403
-          );
-        }
         const status = error.graphStatus === 429 ? 503 : error.graphStatus;
         return json(
           {
