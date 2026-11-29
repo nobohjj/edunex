@@ -1691,3 +1691,955 @@ footer {
   .bottom-left { left: 14px; bottom: 26px; }
   .bottom-right { right: 14px; bottom: 26px; }
 }
+
+/* ==========================================================================
+   EduNex — работно пространство (dashboard.html)
+
+   Зарежда се СЛЕД styles.css и ползва същите променливи (--primary, --bg,
+   --line, --shadow ...), така че дашбордът изглежда като index.html и
+   main.html: светъл фон, бели стъклени панели, овални бутони, големи
+   заоблени карти с тънка мента→синя линия отгоре.
+
+   Всички правила са с префикс "body.dashboard-page", за да печелят над
+   старите стилове за дашборда в styles.css, без да се пипа той.
+   ========================================================================== */
+
+body.dashboard-page {
+  --radius-card: 28px;
+  --radius-panel: 18px;
+  --radius-field: 14px;
+  --tint-blue: rgba(27, 115, 255, 0.08);
+  --tint-mint: rgba(159, 231, 214, 0.28);
+  --field-line: rgba(16, 24, 32, 0.16);
+  --ring: 0 0 0 4px rgba(27, 115, 255, 0.12);
+  --shadow-soft: 0 14px 36px rgba(26, 31, 40, 0.055);
+  --sidebar-w: 264px;
+  --danger-text: #b42318;
+
+  min-height: 100vh;
+  background: linear-gradient(180deg, #f3f5f6 0%, #ebf0f2 100%);
+}
+
+/* Атрибутът hidden е основният превключвател на JS — никой display да не го бие */
+body.dashboard-page [hidden] {
+  display: none !important;
+}
+
+/* ---------- Рамка: страничен панел + съдържание ---------- */
+
+body.dashboard-page .dashboard-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+body.dashboard-page .dashboard-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 22px 16px;
+  overflow-y: auto;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(16px);
+  border-right: 1px solid var(--line);
+  color: var(--text);
+}
+
+body.dashboard-page .dashboard-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 10px;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+/* ---------- Навигация ---------- */
+
+body.dashboard-page .dashboard-nav {
+  display: grid;
+  gap: 4px;
+}
+
+body.dashboard-page .dashboard-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-field);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+body.dashboard-page .dashboard-nav-item svg,
+body.dashboard-page .dashboard-signout svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+body.dashboard-page .dashboard-nav-item:hover {
+  background: var(--tint-blue);
+  color: var(--text);
+}
+
+body.dashboard-page .dashboard-nav-item.active,
+body.dashboard-page .dashboard-nav:has(.sub-item.active) #workspace-toggle {
+  background: linear-gradient(135deg, rgba(27, 115, 255, 0.1), rgba(159, 231, 214, 0.22));
+  border-color: rgba(27, 115, 255, 0.12);
+  color: var(--primary-strong);
+}
+
+body.dashboard-page .dashboard-nav-item:disabled,
+body.dashboard-page .dashboard-nav-item[aria-disabled="true"] {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+body.dashboard-page .nav-badge {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--tint-mint);
+  color: #1d6b5b;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+body.dashboard-page #workspace-arrow {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+body.dashboard-page .dashboard-subnav {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 6px 21px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+body.dashboard-page .dashboard-nav-item.sub-item {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 0.9rem;
+}
+
+body.dashboard-page .dashboard-signout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: var(--radius-field);
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+body.dashboard-page .dashboard-signout:hover {
+  background: rgba(16, 24, 32, 0.05);
+  color: var(--text);
+}
+
+body.dashboard-page .dashboard-nav-item:focus-visible,
+body.dashboard-page .dashboard-signout:focus-visible,
+body.dashboard-page .dashboard-brand:focus-visible,
+body.dashboard-page .btn:focus-visible,
+body.dashboard-page .todo-clear-completed:focus-visible,
+body.dashboard-page .agent-chat-form button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ---------- Основна част и заглавие ---------- */
+
+body.dashboard-page .dashboard-main {
+  min-width: 0;
+  padding: 32px clamp(20px, 4vw, 56px) 72px;
+}
+
+body.dashboard-page .dashboard-main > * {
+  max-width: 1120px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body.dashboard-page .dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+  padding: 28px 32px;
+  border: 1px solid var(--line);
+  border-radius: 30px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.4));
+  box-shadow: var(--shadow-soft);
+}
+
+body.dashboard-page .dashboard-header h1 {
+  max-width: none;
+  margin: 0 0 6px;
+  font-size: clamp(1.8rem, 2.8vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+}
+
+body.dashboard-page .dashboard-header p {
+  max-width: 56ch;
+  margin: 0;
+  color: var(--muted);
+}
+
+body.dashboard-page .dashboard-profile {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  max-width: none;
+  margin: 0;
+  padding: 8px 20px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+body.dashboard-page .profile-avatar {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--primary), var(--primary-strong));
+  color: #fff;
+  font-weight: 800;
+}
+
+body.dashboard-page .profile-info {
+  display: grid;
+  line-height: 1.3;
+}
+
+body.dashboard-page .profile-info strong {
+  font-weight: 700;
+}
+
+body.dashboard-page .profile-info span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+body.dashboard-page .todo-throttle-status {
+  margin: 0 auto 20px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 190, 102, 0.4);
+  border-radius: var(--radius-field);
+  background: rgba(255, 190, 102, 0.12);
+  color: #674a1a;
+  font-size: 0.9rem;
+}
+
+/* ---------- Секции ---------- */
+
+@keyframes dash-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+body.dashboard-page .dashboard-section {
+  display: grid;
+  gap: 20px;
+  max-width: 1120px;
+  margin: 0 auto 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: dash-in 0.24s ease;
+}
+
+body.dashboard-page .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+}
+
+body.dashboard-page .section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+}
+
+body.dashboard-page .section-heading .nav-badge {
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+
+/* ---------- Карти ---------- */
+
+body.dashboard-page .workspace-stack {
+  display: grid;
+  gap: 20px;
+}
+
+body.dashboard-page .workspace-cards {
+  display: grid;
+  gap: 18px;
+}
+
+body.dashboard-page .workspace-card {
+  position: relative;
+  min-width: 0;
+  padding: 28px 26px 26px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: var(--shadow-soft);
+}
+
+body.dashboard-page .workspace-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, #9fe7d6, #1b73ff);
+}
+
+body.dashboard-page .workspace-card > h3 {
+  margin: 0 0 14px;
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+body.dashboard-page .m365-card {
+  display: grid;
+  gap: 18px;
+}
+
+body.dashboard-page .m365-card > h3 {
+  margin: 0;
+}
+
+/* Начало: четирите показателя */
+
+body.dashboard-page .home-metrics-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+body.dashboard-page .workspace-card.home-metric-card {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 24px 22px 22px;
+}
+
+body.dashboard-page .metric-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  background: var(--tint-blue);
+  color: var(--primary);
+}
+
+body.dashboard-page .metric-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+body.dashboard-page .workspace-card.home-metric-card > h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+body.dashboard-page .metric-value {
+  display: block;
+  margin: 4px 0 2px;
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+body.dashboard-page .workspace-card.home-metric-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+/* ---------- Бутони (общите .btn идват от styles.css) ---------- */
+
+body.dashboard-page .dashboard-main .btn {
+  min-height: 42px;
+  padding: 0 20px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+body.dashboard-page .dashboard-main .btn-primary {
+  box-shadow: 0 10px 20px rgba(27, 115, 255, 0.22);
+}
+
+body.dashboard-page .dashboard-main .btn-secondary {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(16, 24, 32, 0.14);
+}
+
+body.dashboard-page .dashboard-main .btn-secondary:hover {
+  background: #fff;
+  border-color: rgba(27, 115, 255, 0.4);
+}
+
+body.dashboard-page .dashboard-main .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+body.dashboard-page .dashboard-main .btn-danger {
+  background: #fff;
+  border-color: rgba(180, 35, 24, 0.3);
+  color: var(--danger-text);
+}
+
+body.dashboard-page .dashboard-main .btn-danger:hover {
+  background: #fff5f4;
+  border-color: rgba(180, 35, 24, 0.55);
+}
+
+/* ---------- Полета за въвеждане ---------- */
+
+body.dashboard-page :is(input, select, textarea):where(:not([type="checkbox"], [type="radio"], [type="file"])) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-field);
+  background: #fff;
+  color: var(--text);
+  font-size: 0.92rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+body.dashboard-page textarea {
+  padding: 12px 14px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+body.dashboard-page :is(input, select, textarea):where(:not([type="checkbox"], [type="radio"], [type="file"])):focus {
+  outline: none;
+  border-color: rgba(27, 115, 255, 0.65);
+  box-shadow: var(--ring);
+}
+
+body.dashboard-page input[type="file"] {
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+body.dashboard-page input[type="file"]::file-selector-button {
+  margin-right: 12px;
+  padding: 9px 16px;
+  border: 1px solid rgba(16, 24, 32, 0.14);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.dashboard-page input[type="checkbox"] {
+  accent-color: var(--primary);
+}
+
+body.dashboard-page .todo-create-form label,
+body.dashboard-page .excel-panel label,
+body.dashboard-page .m365-panel label {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+body.dashboard-page .m365-card > .m365-action-row > select {
+  width: auto;
+  min-width: 200px;
+}
+
+body.dashboard-page .excel-action-row,
+body.dashboard-page .m365-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+body.dashboard-page .excel-action-row {
+  align-items: center;
+}
+
+body.dashboard-page .outlook-event-date-time {
+  display: grid;
+  grid-template-columns: minmax(145px, 1fr) minmax(110px, 0.58fr);
+  gap: 8px;
+}
+
+/* ---------- Вътрешни панели ---------- */
+
+body.dashboard-page .excel-panel,
+body.dashboard-page .m365-panel {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel-soft);
+}
+
+body.dashboard-page .excel-panel h4,
+body.dashboard-page .m365-panel h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+body.dashboard-page .excel-results-grid,
+body.dashboard-page .m365-results-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 0;
+}
+
+body.dashboard-page .outlook-event-results-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.dashboard-page .excel-help,
+body.dashboard-page .m365-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+body.dashboard-page .excel-status,
+body.dashboard-page .m365-status {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+body.dashboard-page .teams-account-note {
+  margin: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-left: 3px solid var(--primary);
+  border-radius: 12px;
+  background: rgba(27, 115, 255, 0.06);
+  color: #0c4fc2;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+/* ---------- Списъци с резултати ---------- */
+
+body.dashboard-page .m365-results,
+body.dashboard-page .excel-results-list,
+body.dashboard-page #my-tasks,
+body.dashboard-page #my-tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+body.dashboard-page .m365-results {
+  display: grid;
+  gap: 10px;
+  max-height: 380px;
+  overflow: auto;
+}
+
+body.dashboard-page .m365-results > li {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: #fff;
+}
+
+body.dashboard-page .m365-results > li > div:first-child {
+  margin: 0;
+}
+
+body.dashboard-page .m365-results small,
+body.dashboard-page .m365-results span {
+  color: var(--muted);
+}
+
+body.dashboard-page .excel-results-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+body.dashboard-page .excel-results-list > li {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 0.9rem;
+}
+
+body.dashboard-page .m365-detail,
+body.dashboard-page .m365-pre {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: #fff;
+}
+
+body.dashboard-page .excel-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: #fff;
+}
+
+body.dashboard-page .excel-data-table td {
+  border: 1px solid var(--line);
+}
+
+body.dashboard-page .excel-range-caption {
+  color: var(--muted);
+}
+
+/* ---------- Задачи (Microsoft To Do) ---------- */
+
+body.dashboard-page #microsoft-todo-controls {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 20px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel-soft);
+}
+
+body.dashboard-page .todo-create-form {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+body.dashboard-page .todo-create-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+body.dashboard-page #my-tasks {
+  display: grid;
+  gap: 14px;
+}
+
+body.dashboard-page #my-tasks > li {
+  display: grid;
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel-soft);
+}
+
+body.dashboard-page #my-tasks ul > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+body.dashboard-page .todo-list-heading strong {
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+
+body.dashboard-page .todo-task-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+body.dashboard-page .todo-task-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+
+body.dashboard-page .todo-clear-completed {
+  padding: 6px 14px;
+  border: 1px solid rgba(180, 35, 24, 0.28);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--danger-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+body.dashboard-page .todo-clear-completed:hover:not(:disabled) {
+  background: #fff5f4;
+}
+
+/* ---------- AI асистент ---------- */
+
+body.dashboard-page .agent-chat {
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: var(--shadow-soft);
+}
+
+body.dashboard-page .agent-chat-messages {
+  height: 340px;
+  padding: 24px;
+}
+
+body.dashboard-page .agent-message {
+  max-width: min(78%, 560px);
+  padding: 11px 16px;
+  border-radius: 18px;
+}
+
+body.dashboard-page .assistant-message {
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+}
+
+body.dashboard-page .user-message {
+  background: var(--primary);
+  color: #fff;
+}
+
+body.dashboard-page .error-message {
+  background: #fff2ef;
+  color: #9a3a32;
+}
+
+body.dashboard-page .agent-chat-form {
+  gap: 10px;
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  background: rgba(245, 247, 248, 0.7);
+}
+
+body.dashboard-page .agent-chat-form input {
+  border-radius: 999px;
+  padding: 0 18px;
+}
+
+body.dashboard-page .agent-chat-form button {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--primary), var(--primary-strong));
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+body.dashboard-page .agent-chat-form button:disabled,
+body.dashboard-page .agent-chat-form input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---------- Настройки ---------- */
+
+body.dashboard-page #microsoft-connect-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+body.dashboard-page .settings-note {
+  order: 1;
+  margin: 0;
+  color: var(--muted);
+}
+
+/* p#microsoft-connect-status се добавя от dashboard.js */
+body.dashboard-page #microsoft-connect-status {
+  order: 2;
+  margin: 0;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+body.dashboard-page #connect-microsoft-btn {
+  order: 3;
+}
+
+body.dashboard-page .danger-card::before {
+  background: linear-gradient(90deg, #f6c4c4, #e5746b);
+}
+
+body.dashboard-page .settings-card p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+body.dashboard-page .settings-card #microsoft-connect-controls p {
+  margin: 0;
+}
+
+/* ---------- Адаптивност ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  body.dashboard-page * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 1080px) {
+  body.dashboard-page .home-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  body.dashboard-page .excel-results-grid,
+  body.dashboard-page .m365-results-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  body.dashboard-page .dashboard-shell {
+    display: block;
+  }
+
+  body.dashboard-page .dashboard-sidebar {
+    position: static;
+    height: auto;
+    gap: 16px;
+    padding: 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  body.dashboard-page .dashboard-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body.dashboard-page .dashboard-subnav {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  body.dashboard-page .dashboard-signout {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  body.dashboard-page .dashboard-main {
+    padding: 20px 16px 48px;
+  }
+
+  body.dashboard-page .dashboard-header {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 22px 20px;
+  }
+
+  body.dashboard-page .dashboard-main .btn {
+    width: auto;
+  }
+
+  body.dashboard-page .workspace-card {
+    padding: 22px 18px 20px;
+  }
+
+  body.dashboard-page .home-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  body.dashboard-page .metric-value {
+    font-size: 2rem;
+  }
+
+  body.dashboard-page .todo-create-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.dashboard-page .agent-message {
+    max-width: 90%;
+  }
+}
