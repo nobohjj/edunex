@@ -484,7 +484,7 @@ async function loadTasks() {
       );
     }
 
-    if (microsoftConnectControls) microsoftConnectControls.hidden = true;
+    if (microsoftConnectControls) microsoftConnectControls.hidden = false;
     if (microsoftTodoControls) microsoftTodoControls.hidden = false;
 
     const lists = Array.isArray(listsResult.lists) ? listsResult.lists : [];
