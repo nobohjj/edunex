@@ -114,6 +114,7 @@ const oauthError = authSearchParams.get("error");
 
 if (authSearchParams.get("microsoftConnected") === "1") {
   localStorage.removeItem("edunexUser");
+  sessionStorage.setItem("microsoftJustConnected", "1");
 }
 if (oauthError) {
   window.alert(`OAuth удостоверяването не бе успешно: ${oauthError}`);
@@ -163,6 +164,13 @@ if (localBackend) {
       }
     })
     .catch(() => { });
-} else if (localStorage.getItem("edunexUser")) {
+} else if (
+  localStorage.getItem("edunexUser") &&
+  sessionStorage.getItem("microsoftJustConnected") !== "1"
+) {
   window.location.replace("dashboard.html");
+}
+
+if (sessionStorage.getItem("microsoftJustConnected") === "1") {
+  sessionStorage.removeItem("microsoftJustConnected");
 }
