@@ -403,9 +403,9 @@ export default {
         ) {
           return json(
             {
-              error: "Microsoft Teams не е достъпен за този акаунт. Нужен е валиден Microsoft 365/Teams лиценз в същата организация.",
+              error: "Нужен е работен / училищен акаунт.",
               graphStatus: error.graphStatus,
-              graphCode: error.graphCode || "LicenseRequired",
+              graphCode: "WorkOrSchoolAccountRequired",
               ...(error.requestId ? { requestId: error.requestId } : {})
             },
             403
