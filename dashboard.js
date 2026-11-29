@@ -37,6 +37,14 @@ const outlookCalendarGroups = document.getElementById("outlook-calendar-groups")
 let selectedOutlookDraftId = "";
 let selectedCalendarEventId = "";
 let selectedCalendarEventCalendarId = "";
+const teamsStatus = document.getElementById("teams-status");
+const teamsTeamSelect = document.getElementById("teams-team-select");
+const teamsChannelSelect = document.getElementById("teams-channel-select");
+const teamsChatSelect = document.getElementById("teams-chat-select");
+const teamsChannelsList = document.getElementById("teams-channels-list");
+const teamsChatsList = document.getElementById("teams-chats-list");
+const teamsChannelMessagesList = document.getElementById("teams-channel-messages-list");
+const teamsChatMessagesList = document.getElementById("teams-chat-messages-list");
 const microsoftThrottleCountdown = document.getElementById(
   "microsoft-throttle-countdown",
 );
@@ -250,6 +258,7 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
     }
     if (sectionName === "communication") {
       loadOutlookMessages().catch(() => { });
+      loadMicrosoftTeams().catch(() => { });
     }
     if (sectionName === "calendar") {
       loadOutlookCalendarData().catch(() => { });
@@ -1792,6 +1801,243 @@ document.getElementById("outlook-delete-event")?.addEventListener("click", (even
     await loadOutlookEvents();
   }),
 );
+
+async function loadMicrosoftTeams() {
+  return runMicrosoftFeature(teamsStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/teams");
+    const teams = result.teams || [];
+    teamsTeamSelect.replaceChildren(new Option("Избери екип", ""),
+      ...teams.map((team) => new Option(team.displayName || "Екип", team.id)));
+    teamsStatus.textContent = `Заредени екипи: ${teams.length}.`;
+  });
+}
+
+async function loadMicrosoftTeamChannels(teamId) {
+  if (!teamId) return;
+  await runMicrosoftFeature(teamsStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/teams/channels", {
+      query: { teamId },
+    });
+    const channels = result.channels || [];
+    teamsChannelSelect.replaceChildren(new Option("Избери канал", ""),
+      ...channels.map((channel) => new Option(channel.displayName || "Канал", channel.id)));
+    teamsChannelSelect.disabled = channels.length === 0;
+    teamsChannelsList.replaceChildren();
+    channels.forEach((channel) => {
+      const item = document.createElement("li");
+      item.textContent = channel.displayName || "Канал";
+      teamsChannelsList.appendChild(item);
+    });
+    teamsStatus.textContent = `Заредени канали: ${channels.length}.`;
+  });
+}
+
+async function loadMicrosoftTeamChats() {
+  await runMicrosoftFeature(teamsStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/teams/chats");
+    const chats = result.chats || [];
+    teamsChatSelect.replaceChildren(new Option("Избери чат", ""),
+      ...chats.map((chat) => new Option(chat.topic || chat.chatType || "Чат", chat.id)));
+    teamsChatSelect.disabled = chats.length === 0;
+    teamsChatsList.replaceChildren();
+    chats.forEach((chat) => {
+      const item = document.createElement("li");
+      item.textContent = chat.topic || (chat.chatType === "oneOnOne" ? "Личен чат" : "Чат");
+      teamsChatsList.appendChild(item);
+    });
+    teamsStatus.textContent = `Заредени чатове: ${chats.length}.`;
+  });
+}
+
+function renderMicrosoftTeamMessages(list, messages, source) {
+  list.replaceChildren();
+  if (!messages.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "Няма съобщения.";
+    list.appendChild(empty);
+    return;
+  }
+
+  messages.forEach((message) => {
+    const item = document.createElement("li");
+    const sender = message.from?.user?.displayName || message.from?.application?.displayName || "Неизвестен изпращач";
+    const body = message.body?.content || "";
+    const plainBody = message.body?.contentType === "html"
+      ? new DOMParser().parseFromString(body, "text/html").body.textContent
+      : body;
+    const heading = document.createElement("div");
+    heading.textContent = `${sender} — ${formatMicrosoftDate(message.createdDateTime)}`;
+    const text = document.createElement("p");
+    text.textContent = plainBody;
+    item.append(heading, text);
+
+    if (message.id) {
+      const replyButton = createMicrosoftButton("Отговори", source === "channel" ? "teams-reply-channel" : "teams-reply-chat", {
+        id: message.id,
+      });
+      item.appendChild(replyButton);
+    }
+    list.appendChild(item);
+  });
+}
+
+async function loadMicrosoftChannelMessages() {
+  const teamId = teamsTeamSelect.value;
+  const channelId = teamsChannelSelect.value;
+  if (!teamId || !channelId) {
+    throw new Error("Избери екип и канал.");
+  }
+  await runMicrosoftFeature(teamsStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/teams/channel/messages", {
+      query: { teamId, channelId },
+    });
+    renderMicrosoftTeamMessages(teamsChannelMessagesList, result.messages || [], "channel");
+    document.getElementById("teams-send-channel-message").disabled = false;
+    teamsStatus.textContent = `Заредени съобщения в канала: ${(result.messages || []).length}.`;
+  });
+}
+
+async function loadMicrosoftChatMessages() {
+  const chatId = teamsChatSelect.value;
+  if (!chatId) throw new Error("Избери чат.");
+  await runMicrosoftFeature(teamsStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/teams/chat/messages", {
+      query: { chatId },
+    });
+    renderMicrosoftTeamMessages(teamsChatMessagesList, result.messages || [], "chat");
+    document.getElementById("teams-send-chat-message").disabled = false;
+    teamsStatus.textContent = `Заредени съобщения в чата: ${(result.messages || []).length}.`;
+  });
+}
+
+async function sendMicrosoftTeamsMessage(type, bodyText, replyToId = "") {
+  const body = bodyText.trim();
+  if (!body) throw new Error("Въведи текст на съобщението.");
+
+  if (type === "channel") {
+    const teamId = teamsTeamSelect.value;
+    const channelId = teamsChannelSelect.value;
+    if (!teamId || !channelId) throw new Error("Избери екип и канал.");
+    const endpoint = replyToId
+      ? "/api/microsoft/teams/channel/messages/reply"
+      : "/api/microsoft/teams/channel/messages";
+    await requestMicrosoftFeature(endpoint, {
+      method: "POST",
+      body: { teamId, channelId, messageId: replyToId, body },
+    });
+  } else {
+    const chatId = teamsChatSelect.value;
+    if (!chatId) throw new Error("Избери чат.");
+    const endpoint = replyToId
+      ? "/api/microsoft/teams/chat/messages/reply"
+      : "/api/microsoft/teams/chat/messages";
+    await requestMicrosoftFeature(endpoint, {
+      method: "POST",
+      body: { chatId, messageId: replyToId, body },
+    });
+  }
+}
+
+document.getElementById("teams-list-teams")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, loadMicrosoftTeams));
+
+document.getElementById("teams-list-chats")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, loadMicrosoftTeamChats));
+
+teamsTeamSelect?.addEventListener("change", () => {
+  teamsChannelSelect.disabled = true;
+  document.getElementById("teams-list-channel-messages").disabled = true;
+  document.getElementById("teams-send-channel-message").disabled = true;
+  loadMicrosoftTeamChannels(teamsTeamSelect.value).catch(() => { });
+});
+
+teamsChannelSelect?.addEventListener("change", () => {
+  const enabled = Boolean(teamsTeamSelect.value && teamsChannelSelect.value);
+  document.getElementById("teams-list-channel-messages").disabled = !enabled;
+  document.getElementById("teams-send-channel-message").disabled = true;
+});
+
+teamsChatSelect?.addEventListener("change", () => {
+  document.getElementById("teams-list-chat-messages").disabled = !teamsChatSelect.value;
+  document.getElementById("teams-send-chat-message").disabled = true;
+});
+
+document.getElementById("teams-list-channel-messages")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, loadMicrosoftChannelMessages));
+
+document.getElementById("teams-list-chat-messages")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, loadMicrosoftChatMessages));
+
+document.getElementById("teams-send-channel-message")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, async () => {
+    await sendMicrosoftTeamsMessage("channel", document.getElementById("teams-channel-message-body").value);
+    document.getElementById("teams-channel-message-body").value = "";
+    await loadMicrosoftChannelMessages();
+    teamsStatus.textContent = "Съобщението е изпратено в канала.";
+  }));
+
+document.getElementById("teams-send-chat-message")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, async () => {
+    await sendMicrosoftTeamsMessage("chat", document.getElementById("teams-chat-message-body").value);
+    document.getElementById("teams-chat-message-body").value = "";
+    await loadMicrosoftChatMessages();
+    teamsStatus.textContent = "Съобщението е изпратено в чата.";
+  }));
+
+teamsChannelMessagesList?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action='teams-reply-channel']");
+  if (!button) return;
+  const body = window.prompt("Отговор в канала:");
+  if (!body) return;
+  runMicrosoftFeature(teamsStatus, button, async () => {
+    await sendMicrosoftTeamsMessage("channel", body, button.dataset.id);
+    await loadMicrosoftChannelMessages();
+  });
+});
+
+teamsChatMessagesList?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action='teams-reply-chat']");
+  if (!button) return;
+  const body = window.prompt("Отговор в чата:");
+  if (!body) return;
+  runMicrosoftFeature(teamsStatus, button, async () => {
+    await sendMicrosoftTeamsMessage("chat", body, button.dataset.id);
+    await loadMicrosoftChatMessages();
+  });
+});
+
+document.getElementById("teams-create-meeting")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(teamsStatus, event.currentTarget, async () => {
+    const subject = window.prompt("Тема на Teams срещата:");
+    if (!subject) return;
+    const durationText = window.prompt("Продължителност в минути:", "30");
+    const duration = Number(durationText);
+    if (!Number.isInteger(duration) || duration < 15 || duration > 480) {
+      throw new Error("Продължителността трябва да е между 15 и 480 минути.");
+    }
+    const start = new Date();
+    start.setMinutes(Math.ceil(start.getMinutes() / 15) * 15, 0, 0);
+    const end = new Date(start.getTime() + duration * 60 * 1000);
+    const result = await requestMicrosoftFeature("/api/microsoft/teams/meetings", {
+      method: "POST",
+      body: { subject, startDateTime: start.toISOString(), endDateTime: end.toISOString() },
+    });
+    const detail = document.getElementById("teams-meeting-detail");
+    detail.replaceChildren();
+    const meetingLink = result.meeting?.joinWebUrl;
+    if (meetingLink) {
+      const link = document.createElement("a");
+      link.href = meetingLink;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = meetingLink;
+      detail.append(link);
+    } else {
+      detail.textContent = "Teams срещата е създадена.";
+    }
+    detail.hidden = false;
+    teamsStatus.textContent = "Teams срещата е създадена.";
+  }));
 
 setDefaultOutlookDateRanges();
 

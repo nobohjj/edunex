@@ -47,8 +47,14 @@ export default {
       "Mail.ReadWrite",
       "Mail.Send",
       "Calendars.ReadWrite",
+      "Chat.Read",
       "Chat.ReadWrite",
       "ChatMessage.Send",
+      "Team.ReadBasic.All",
+      "Channel.ReadBasic.All",
+      "ChannelMessage.Read.All",
+      "ChannelMessage.Send",
+      "OnlineMeetings.ReadWrite",
       "Files.ReadWrite",
       "Sites.ReadWrite.All"
     ];
@@ -209,7 +215,7 @@ export default {
 
       const refreshToken =
         typeof refreshedTokens.refresh_token === "string" &&
-        refreshedTokens.refresh_token
+          refreshedTokens.refresh_token
           ? refreshedTokens.refresh_token
           : currentToken.refresh_token;
 
@@ -834,8 +840,8 @@ export default {
           WHERE state = ?
             AND expires_at > ?
         `)
-        .bind(stateValue, Date.now())
-        .first();
+          .bind(stateValue, Date.now())
+          .first();
 
         if (!oauthState) {
           return json(
@@ -848,8 +854,8 @@ export default {
           DELETE FROM microsoft_oauth_states
           WHERE state = ?
         `)
-        .bind(stateValue)
-        .run();
+          .bind(stateValue)
+          .run();
 
         if (!oauthState) {
           return json(
@@ -1196,7 +1202,7 @@ export default {
                 graphResponse.status === 429
                   ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
                   : result.error?.message ||
-                    "Неуспешно създаване на Microsoft To Do списък.",
+                  "Неуспешно създаване на Microsoft To Do списък.",
               ...(graphResponse.status === 429
                 ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
                 : {})
@@ -1237,8 +1243,8 @@ export default {
             WHERE user_id = ?
             LIMIT 1
           `)
-          .bind(userId.trim())
-          .first();
+            .bind(userId.trim())
+            .first();
 
         if (!tokenRecord) {
           return json(
@@ -1349,7 +1355,7 @@ export default {
                 graphResponse.status === 429
                   ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
                   : result.error?.message ||
-                    "Неуспешно създаване на Microsoft To Do задача.",
+                  "Неуспешно създаване на Microsoft To Do задача.",
               ...(graphResponse.status === 429
                 ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
                 : {})
@@ -1425,7 +1431,7 @@ export default {
                 graphResponse.status === 429
                   ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
                   : result?.error?.message ||
-                    "Неуспешна промяна на статуса на задачата.",
+                  "Неуспешна промяна на статуса на задачата.",
               ...(graphResponse.status === 429
                 ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
                 : {})
@@ -1443,72 +1449,72 @@ export default {
       }
     }
 
-if (
-  request.method === "POST" &&
-  url.pathname === "/api/microsoft/todo/tasks/delete"
-) {
-  const body = await readBody();
-  const userId =
-    typeof body?.userId === "string" ? body.userId.trim() : "";
-  const listId =
-    typeof body?.listId === "string" ? body.listId.trim() : "";
-  const taskId =
-    typeof body?.taskId === "string" ? body.taskId.trim() : "";
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/microsoft/todo/tasks/delete"
+    ) {
+      const body = await readBody();
+      const userId =
+        typeof body?.userId === "string" ? body.userId.trim() : "";
+      const listId =
+        typeof body?.listId === "string" ? body.listId.trim() : "";
+      const taskId =
+        typeof body?.taskId === "string" ? body.taskId.trim() : "";
 
-  if (!userId || !listId || !taskId) {
-    return json({ error: "Липсват данни за изтриване на задачата." }, 400);
-  }
+      if (!userId || !listId || !taskId) {
+        return json({ error: "Липсват данни за изтриване на задачата." }, 400);
+      }
 
-  try {
-    const tokenRecord = await env.DB.prepare(`
+      try {
+        const tokenRecord = await env.DB.prepare(`
       SELECT access_token, refresh_token, expires_at
       FROM microsoft_tokens
       WHERE user_id = ?
       LIMIT 1
     `)
-      .bind(userId)
-      .first();
+          .bind(userId)
+          .first();
 
-    if (!tokenRecord) {
-      return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        if (!tokenRecord) {
+          return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        }
+
+        const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+        const graphResponse = await fetchMicrosoftGraph(
+          userId,
+          `https://graph.microsoft.com/v1.0/me/todo/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`,
+          { method: "DELETE" },
+          accessToken
+        );
+
+        if (!graphResponse.ok) {
+          const result = await graphResponse.json();
+          const status =
+            graphResponse.status === 429 ? 503 : graphResponse.status;
+
+          return json(
+            {
+              error:
+                graphResponse.status === 429
+                  ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
+                  : result.error?.message ||
+                  "Неуспешно изтриване на задачата.",
+              ...(graphResponse.status === 429
+                ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
+                : {})
+            },
+            status
+          );
+        }
+
+        return json({ success: true });
+      } catch (error) {
+        return microsoftTodoErrorResponse(
+          error,
+          "Възникна грешка при изтриване на задачата."
+        );
+      }
     }
-
-    const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
-    const graphResponse = await fetchMicrosoftGraph(
-      userId,
-      `https://graph.microsoft.com/v1.0/me/todo/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`,
-      { method: "DELETE" },
-      accessToken
-    );
-
-    if (!graphResponse.ok) {
-      const result = await graphResponse.json();
-      const status =
-        graphResponse.status === 429 ? 503 : graphResponse.status;
-
-      return json(
-        {
-          error:
-            graphResponse.status === 429
-              ? "Microsoft To Do временно ограничи заявките. Изчакайте малко и опитайте отново."
-              : result.error?.message ||
-                "Неуспешно изтриване на задачата.",
-          ...(graphResponse.status === 429
-            ? { retryAfterSeconds: getRetryAfterSeconds(graphResponse) }
-            : {})
-        },
-        status
-      );
-    }
-
-    return json({ success: true });
-  } catch (error) {
-    return microsoftTodoErrorResponse(
-      error,
-      "Възникна грешка при изтриване на задачата."
-    );
-  }
-}
 
     if (
       request.method === "GET" &&
@@ -2576,6 +2582,211 @@ if (
         return json({ success: true });
       } catch (error) {
         return microsoftApiErrorResponse(error, "Неуспешно изтриване на събитието.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/teams") {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          "/me/joinedTeams?$select=id,displayName,description&$top=100"
+        );
+        return json({ teams: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на Teams екипите.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/teams/channels") {
+      const userId = url.searchParams.get("userId")?.trim();
+      const teamId = url.searchParams.get("teamId")?.trim();
+      if (!userId || !teamId) return json({ error: "Липсва екип или потребител." }, 400);
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/teams/${encodeURIComponent(teamId)}/channels?$select=id,displayName,description&$top=100`
+        );
+        return json({ channels: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на каналите.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/teams/channel/messages") {
+      const userId = url.searchParams.get("userId")?.trim();
+      const teamId = url.searchParams.get("teamId")?.trim();
+      const channelId = url.searchParams.get("channelId")?.trim();
+      if (!userId || !teamId || !channelId) {
+        return json({ error: "Липсва екип, канал или потребител." }, 400);
+      }
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/teams/${encodeURIComponent(teamId)}/channels/${encodeURIComponent(channelId)}/messages?$top=50`
+        );
+        return json({ messages: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на съобщенията в канала.");
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/microsoft/teams/channel/messages") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const teamId = typeof body?.teamId === "string" ? body.teamId.trim() : "";
+      const channelId = typeof body?.channelId === "string" ? body.channelId.trim() : "";
+      const content = typeof body?.body === "string" ? body.body.trim() : "";
+      if (!userId || !teamId || !channelId || !content) {
+        return json({ error: "Липсва екип, канал или текст на съобщението." }, 400);
+      }
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/teams/${encodeURIComponent(teamId)}/channels/${encodeURIComponent(channelId)}/messages`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body: { content } }),
+          }
+        );
+        return json({ message: result });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изпращане на съобщението в канала.");
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/microsoft/teams/channel/messages/reply") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const teamId = typeof body?.teamId === "string" ? body.teamId.trim() : "";
+      const channelId = typeof body?.channelId === "string" ? body.channelId.trim() : "";
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      const content = typeof body?.body === "string" ? body.body.trim() : "";
+      if (!userId || !teamId || !channelId || !messageId || !content) {
+        return json({ error: "Липсват данни за отговора в канала." }, 400);
+      }
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/teams/${encodeURIComponent(teamId)}/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}/replies`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body: { content } }),
+          }
+        );
+        return json({ message: result });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изпращане на отговора в канала.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/teams/chats") {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          "/me/chats?$select=id,topic,chatType&$top=100&$expand=members($select=id,userId,displayName)"
+        );
+        return json({ chats: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на Teams чатове.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/teams/chat/messages") {
+      const userId = url.searchParams.get("userId")?.trim();
+      const chatId = url.searchParams.get("chatId")?.trim();
+      if (!userId || !chatId) return json({ error: "Липсва чат или потребител." }, 400);
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/chats/${encodeURIComponent(chatId)}/messages?$top=50`
+        );
+        return json({ messages: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на съобщенията в чата.");
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/microsoft/teams/chat/messages") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const chatId = typeof body?.chatId === "string" ? body.chatId.trim() : "";
+      const content = typeof body?.body === "string" ? body.body.trim() : "";
+      if (!userId || !chatId || !content) {
+        return json({ error: "Липсва чат или текст на съобщението." }, 400);
+      }
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/chats/${encodeURIComponent(chatId)}/messages`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body: { content } }),
+          }
+        );
+        return json({ message: result });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изпращане на съобщението в чата.");
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/microsoft/teams/chat/messages/reply") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const chatId = typeof body?.chatId === "string" ? body.chatId.trim() : "";
+      const messageId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+      const content = typeof body?.body === "string" ? body.body.trim() : "";
+      if (!userId || !chatId || !messageId || !content) {
+        return json({ error: "Липсват данни за отговора в чата." }, 400);
+      }
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/chats/${encodeURIComponent(chatId)}/messages`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body: { content } }),
+          }
+        );
+        return json({ message: result });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изпращане на отговора в чата.");
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/microsoft/teams/meetings") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
+      const startDateTime = typeof body?.startDateTime === "string" ? body.startDateTime : "";
+      const endDateTime = typeof body?.endDateTime === "string" ? body.endDateTime : "";
+      if (!userId || !subject || !Number.isFinite(Date.parse(startDateTime)) || !Number.isFinite(Date.parse(endDateTime)) || Date.parse(endDateTime) <= Date.parse(startDateTime)) {
+        return json({ error: "Липсват валидни данни за Teams срещата." }, 400);
+      }
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          "/me/onlineMeetings",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              subject,
+              startDateTime: new Date(startDateTime).toISOString(),
+              endDateTime: new Date(endDateTime).toISOString(),
+            }),
+          }
+        );
+        return json({ meeting: result });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно създаване на Teams срещата.");
       }
     }
 

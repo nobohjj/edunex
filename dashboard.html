@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EduNex | Dashboard</title>
   <meta name="description" content="Работно пространство на EduNex">
-  <link rel="stylesheet" href="styles.css?v=20261129-0830">
+  <link rel="stylesheet" href="styles.css?v=20261129-1130">
 </head>
 
 <body class="dashboard-page">
@@ -587,6 +587,77 @@
           </div>
         </div>
 
+        <div class="workspace-card m365-card" id="teams-card">
+          <h3>Microsoft Teams</h3>
+          <p class="m365-help">Преглеждайте екипи, канали и чатове, четете и изпращайте съобщения.</p>
+
+          <div class="m365-action-row">
+            <button class="btn btn-primary" id="teams-list-teams" type="button">Списък с екипи</button>
+            <button class="btn btn-secondary" id="teams-list-chats" type="button">Списък с чатове</button>
+            <button class="btn btn-secondary" id="teams-create-meeting" type="button">Създай Teams среща</button>
+          </div>
+
+          <p class="m365-status" id="teams-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
+
+          <div class="m365-results-grid">
+            <section class="m365-panel">
+              <h4>Екипи и канали</h4>
+              <label for="teams-team-select">Екип</label>
+              <select id="teams-team-select">
+                <option value="">Първо зареди екипите</option>
+              </select>
+              <label for="teams-channel-select">Канал</label>
+              <select id="teams-channel-select" disabled>
+                <option value="">Първо избери екип</option>
+              </select>
+              <button class="btn btn-secondary" id="teams-list-channel-messages" type="button" disabled>Списък със
+                съобщения</button>
+              <ul class="m365-results" id="teams-channels-list">
+                <li>Каналите не са заредени.</li>
+              </ul>
+            </section>
+
+            <section class="m365-panel">
+              <h4>Чатове</h4>
+              <label for="teams-chat-select">Чат</label>
+              <select id="teams-chat-select" disabled>
+                <option value="">Първо зареди чатове</option>
+              </select>
+              <button class="btn btn-secondary" id="teams-list-chat-messages" type="button" disabled>Списък със
+                съобщения</button>
+              <ul class="m365-results" id="teams-chats-list">
+                <li>Чатовете не са заредени.</li>
+              </ul>
+            </section>
+          </div>
+
+          <div class="m365-results-grid">
+            <section class="m365-panel">
+              <h4>Съобщения в канала</h4>
+              <ul class="m365-results" id="teams-channel-messages-list">
+                <li>Съобщенията не са заредени.</li>
+              </ul>
+              <label for="teams-channel-message-body">Новo съобщение</label>
+              <textarea id="teams-channel-message-body" rows="3"></textarea>
+              <button class="btn btn-primary" id="teams-send-channel-message" type="button" disabled>Изпрати в
+                канала</button>
+            </section>
+
+            <section class="m365-panel">
+              <h4>Съобщения в чата</h4>
+              <ul class="m365-results" id="teams-chat-messages-list">
+                <li>Съобщенията не са заредени.</li>
+              </ul>
+              <label for="teams-chat-message-body">Ново съобщение</label>
+              <textarea id="teams-chat-message-body" rows="3"></textarea>
+              <button class="btn btn-primary" id="teams-send-chat-message" type="button" disabled>Изпрати в
+                чата</button>
+            </section>
+          </div>
+
+          <div id="teams-meeting-detail" class="m365-detail" hidden></div>
+        </div>
+
       </section>
 
       <section id="files-section" class="dashboard-section" hidden>
@@ -672,7 +743,7 @@
 
   </div>
 
-  <script src="dashboard.js?v=20261129-1100"></script>
+  <script src="dashboard.js?v=20261129-1130"></script>
 
 </body>
 
