@@ -1624,6 +1624,24 @@ function renderOutlookEvents(events) {
   });
 }
 
+function htmlCalendarBodyToText(html) {
+  if (!html) return "";
+  if (!/<[a-z][\s\S]*>/i.test(html)) return html;
+
+  const template = document.createElement("template");
+  template.innerHTML = html;
+
+  template.content.querySelectorAll("script,style").forEach((element) => element.remove());
+
+  const text = template.content.textContent || "";
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\t ]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[\t ]{2,}/g, " ")
+    .trim();
+}
+
 function setOutlookEventForm(event) {
   selectedCalendarEventId = event?.id || "";
   if (!selectedCalendarEventId) selectedCalendarEventCalendarId = "";
@@ -1641,7 +1659,8 @@ function setOutlookEventForm(event) {
     setOutlookEventDateTime("outlook-event-end", "outlook-event-end-time", new Date(getMicrosoftDateTime(event.end)));
   }
   document.getElementById("outlook-event-location").value = event?.location?.displayName || "";
-  document.getElementById("outlook-event-body").value = event?.body?.content || "";
+  document.getElementById("outlook-event-body").value =
+    htmlCalendarBodyToText(event?.body?.content || event?.bodyPreview || "");
 }
 
 outlookCalendarGroups?.addEventListener("click", async (event) => {
