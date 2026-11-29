@@ -1083,6 +1083,17 @@ footer {
   margin: 0;
 }
 
+.teams-account-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid #5b8def;
+  border-radius: 6px;
+  background: #eef4ff;
+  color: #1d4ed8;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
 .m365-help,
 .m365-status {
   margin: 0;

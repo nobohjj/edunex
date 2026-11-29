@@ -1204,7 +1204,10 @@ async function runMicrosoftFeature(statusElement, button, action) {
     await action();
   } catch (error) {
     if (!error.silent && statusElement) {
-      statusElement.textContent = error.message;
+      const licenseError = /Invoked API requires a valid license|No valid license found/i.test(error.message);
+      statusElement.textContent = statusElement === teamsStatus && licenseError
+        ? "Нужен е работен / училищен акаунт."
+        : error.message;
       if (error.code === "MICROSOFT_REAUTH_REQUIRED") {
         const reconnect = document.createElement("button");
         reconnect.type = "button";
