@@ -1,20 +1,44 @@
+<!--
+  ФАЙЛ: auth.html
+  КАКВО Е ТОЗИ ФАЙЛ?
+  Страницата за ВХОД и РЕГИСТРАЦИЯ ("auth" е съкращение от authentication =
+  удостоверяване на самоличност). Тук потребителят въвежда имейл и парола.
+  Самата логика (какво става при натискане на бутон) е във файла auth.js.
+  Оформлението е в styles.css.
+-->
+
+<!-- Обявява, че това е съвременен HTML5 документ -->
 <!DOCTYPE html>
+<!-- Начало на страницата; lang="bg" = български език -->
 <html lang="bg">
 
+<!-- Невидимата информация за страницата -->
+
 <head>
+  <!-- Кодировка, която позволява кирилица -->
   <meta charset="UTF-8" />
+  <!-- Адаптира страницата към ширината на телефона -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Заглавие в раздела на браузъра -->
   <title>EduNex | Вход и регистрация</title>
+  <!-- Описание за търсачките -->
   <meta name="description" content="Влезте или създайте акаунт в EduNex. Регистрацията изисква Microsoft акаунт." />
+  <!-- Връзка към файла със стиловете (външния вид) -->
   <link rel="stylesheet" href="styles.css" />
 </head>
 
+<!-- Видимата част. class="auth-page" казва на styles.css да приложи стиловете за страницата за вход -->
+
 <body class="auth-page">
+  <!-- Голяма кутия, разделена на две части: ляво (картинка/текст) и дясно (формата) -->
   <div class="auth-shell">
+    <!-- ЛЯВАТА част - рекламен панел -->
     <div class="auth-visual">
       <div class="auth-visual-inner">
         <div>
+          <!-- Главно заглавие на левия панел -->
           <h1>Дигитализацията на обучението, която държи всичко под контрол.</h1>
+          <!-- <ul> е списък с точки (ненаредена), а всяка <li> е една точка -->
           <ul class="auth-points">
             <li>Автоматизиране на обучения и административни процеси</li>
             <li>Прозрачни анализи и контрол на ефективността</li>
@@ -22,49 +46,66 @@
           </ul>
         </div>
 
+        <!-- Малка карта с показател. aria-label е текст за екранни четци (за хора със зрителни увреждания) -->
         <div class="mini-analytics" aria-label="Ключови показатели">
+          <!-- Един ред от картата -->
           <div class="row">
             <div>
+              <!-- <span> е малък вграден текст -->
               <span>Достъп</span>
             </div>
+            <!-- <strong> е удебелен (подчертан) текст - показва "24/7" -->
             <strong>24/7</strong>
           </div>
         </div>
       </div>
     </div>
 
+    <!-- ДЕСНАТА част - картата с формите -->
     <div class="auth-card">
+      <!-- Горна част на картата: заглавие и превключвател -->
       <div class="auth-header">
         <h2 class="auth-heading">Акаунт</h2>
+        <!-- Двата "таба" (раздела) - Вход и Регистрация. role="tablist" помага на екранните четци да разберат, че това са раздели -->
         <div class="auth-tabs" role="tablist" aria-label="Вход или регистрация">
+          <!-- <button> е бутон. type="button" значи, че просто е бутон и не изпраща форма. class="active" = в момента избран. data-tab е скрита "бележка", която auth.js чете, за да знае кой раздел да покаже -->
           <button class="tab-button active" type="button" data-tab="login">Вход</button>
           <button class="tab-button" type="button" data-tab="register">Регистрация</button>
         </div>
       </div>
 
+      <!-- ФОРМА ЗА ВХОД. <form> е група полета, които се подават заедно. id е уникално име, по което JavaScript я намира -->
       <form class="auth-form active" id="login-form">
 
+        <!-- Решетка, която подрежда полетата едно под друго -->
         <div class="form-grid">
 
+          <!-- Поле за имейл (обвивка с етикет и поле) -->
           <div class="input-wrap">
+            <!-- <label> е надписът към полето; for="..." го свързва с полето със същото id (клик върху надписа избира полето) -->
             <label for="login-microsoft-email">
               Microsoft имейл
             </label>
 
+            <!-- <input> е поле за въвеждане. type="email" - за имейл адрес; placeholder е бледият примерен текст вътре -->
             <input id="login-microsoft-email" type="email" placeholder="example@outlook.com" />
           </div>
 
+          <!-- Поле за парола -->
           <div class="input-wrap">
             <label for="login-password">
               Парола
             </label>
 
+            <!-- type="password" скрива написаното със точки -->
             <input id="login-password" type="password" placeholder="••••••••" />
           </div>
 
         </div>
 
+        <!-- Зона с бутона за изпращане -->
         <div class="auth-actions">
+          <!-- type="submit" - при натискане изпраща формата (auth.js го прихваща) -->
           <button class="btn btn-primary" type="submit">
             Вход
           </button>
@@ -72,11 +113,14 @@
 
       </form>
 
+      <!-- ФОРМА ЗА РЕГИСТРАЦИЯ. Няма клас "active", затова е скрита, докато не се избере. novalidate изключва вградените проверки на браузъра -->
       <form class="auth-form" id="register-form" novalidate>
         <div class="form-grid">
+          <!-- Ред с две полета една до друга -->
           <div class="field-row">
             <div class="input-wrap">
               <label for="register-name">Име</label>
+              <!-- name="..." е името на полето, с което JavaScript чете стойността му -->
               <input id="register-name" name="register-name" type="text" placeholder="Иван Петров" />
             </div>
 
@@ -86,16 +130,19 @@
             </div>
           </div>
 
+          <!-- Поле за Microsoft имейл -->
           <div class="input-wrap">
             <label for="register-microsoft-email">Microsoft имейл</label>
             <input id="register-microsoft-email" name="register-microsoft-email" type="email"
               placeholder="example@outlook.com" />
           </div>
 
+          <!-- Предупреждение (в жълт/червен цвят) за работни и училищни имейли -->
           <div class="helper-text warning-text">
             Ако използвате работен / училищен имейл е нужно потвърждение от администратор за работа с инструментите.
           </div>
 
+          <!-- Ред с паролата и нейното повторение (за да няма грешка при писане) -->
           <div class="field-row">
             <div class="input-wrap">
               <label for="register-password">Парола</label>
@@ -115,13 +162,16 @@
         </div>
       </form>
 
+      <!-- Долен ред с връзка за превключване към регистрация -->
       <div class="auth-footer">
         <span>Нямате профил? </span>
+        <!-- href="#" значи "не води никъде"; auth.js прихваща клика и отваря раздела за регистрация -->
         <a href="#" class="switch-link">Създайте нов</a>
       </div>
     </div>
   </div>
 
+  <!-- Зарежда файла auth.js, който "оживява" страницата (слага се най-накрая, за да е готов целият HTML) -->
   <script src="auth.js"></script>
 </body>
 

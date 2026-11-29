@@ -1,69 +1,139 @@
+<!--
+  ФАЙЛ: dashboard.html
+  КАКВО Е ТОЗИ ФАЙЛ?
+  Това е "ТАБЛОТО" (dashboard) - главната работна страница, която потребителят
+  вижда СЛЕД като влезе в акаунта си. Тук са всички инструменти: Документи
+  (Excel), Задачи (To Do), Календар, Комуникация (Outlook и Teams), Файлове
+  (OneDrive) и Настройки.
+  ВАЖНО: Този файл описва само КАКВО има на страницата (бутони, полета, секции).
+  Действията при натискане на бутоните са във файла dashboard.js,
+  а външният вид е в styles.css.
+
+  ЗА ЧЕТЕНЕ НА HTML:
+  - Таговете са с ъглови скобки: <p>текст</p> (начало ... край).
+  - id="..." е уникално име на елемент - JavaScript го намира по него.
+  - class="..." е "етикет за стил" - styles.css оформя всички елементи с този клас.
+  - hidden означава "скрит" - елементът съществува, но не се вижда, докато JS не го покаже.
+  - disabled означава "изключен" - бутонът се вижда, но не може да се натисне.
+-->
+
+<!-- Обявява, че документът е HTML5 -->
 <!DOCTYPE html>
+<!-- Начало на страницата, език - български -->
 <html lang="bg">
 
+<!-- Невидима информация за страницата -->
+
 <head>
+  <!-- Кодировка за кирилица -->
   <meta charset="UTF-8">
+  <!-- Адаптиране към екрана на телефон -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Заглавие в раздела на браузъра -->
   <title>EduNex | Dashboard</title>
+  <!-- Описание на страницата -->
   <meta name="description" content="Работно пространство на EduNex">
+  <!-- Файлът със стиловете. Частта "?v=..." е "номер на версия": когато се смени, браузърът изтегля новия файл вместо стария от кеша -->
   <link rel="stylesheet" href="styles.css?v=20261129-1930">
 </head>
 
+<!-- Видимата част; class="dashboard-page" включва стиловете само за таблото -->
+
 <body class="dashboard-page">
 
+  <!-- Най-голямата кутия: странична лента отляво + съдържание отдясно -->
   <div class="dashboard-shell">
 
+    <!-- <aside> е СТРАНИЧНАТА ЛЕНТА отляво с менюто -->
     <aside class="dashboard-sidebar">
 
+      <!-- Логото "EduNex" - връзка, която връща към таблото -->
       <a class="dashboard-brand" href="dashboard.html">
         <span>EduNex</span>
       </a>
 
+      <!-- <nav> е навигационното меню. aria-label е описание за екранни четци -->
       <nav class="dashboard-nav" aria-label="Основна навигация">
 
+        <!-- БУТОН "Начало". data-section="home" е бележка за JS: коя секция да покаже при клик. "active" = в момента избран -->
         <button class="dashboard-nav-item active" data-section="home" type="button">
+          <!-- <svg> е малка векторна рисунка (иконка). viewBox определя координатната мрежа; aria-hidden="true" я скрива от екранните четци, защото е само украса -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
+            <!-- <path> чертае форма по зададени координати - тук контура на къщичка -->
             <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            <!-- <polyline> чертае начупена линия - вратата на къщичката -->
             <polyline points="9 22 9 12 15 12 15 22" />
           </svg>
+          <!-- Текстът на бутона -->
           <span>Начало</span>
         </button>
 
+        <!-- БУТОН "AI Асистент" - ВИДИМ, но ИЗКЛЮЧЕН (disabled), не може да се отваря.
+             Значката "Скоро" показва, че функцията предстои.
+             aria-disabled="true" казва на екранните четци, че бутонът е неактивен.
+             title="Скоро налично" е подсказката, която излиза при задържане на мишката. -->
+        <button class="dashboard-nav-item" type="button" disabled aria-disabled="true" title="Скоро налично">
+          <!-- Иконка "искри" (две звездички), нарисувана с два <path> -->
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <!-- Голямата искра -->
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+            <!-- Малката искра -->
+            <path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
+          </svg>
+          <!-- Името на секцията -->
+          <span>AI Асистент</span>
+          <!-- Значката "Скоро" (оформена от клас nav-badge в styles.css) -->
+          <span class="nav-badge">Скоро</span>
+        </button>
+
+        <!-- БУТОН "Работно пространство" - не отваря секция, а разгъва/сгъва подменюто под него. aria-controls сочи кой елемент управлява -->
         <button class="dashboard-nav-item" id="workspace-toggle" type="button" aria-controls="workspace-submenu">
           <svg viewBox="0 0 24 24" aria-hidden="true">
+            <!-- <rect> чертае правоъгълник (тялото на куфарче); rx е заобляне на ъглите -->
             <rect x="2" y="7" width="20" height="14" rx="2" />
+            <!-- Дръжката на куфарчето -->
             <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
           </svg>
           <span>Работно пространство</span>
+          <!-- Стрелката ▶, която JS превърта при разгъване -->
           <span id="workspace-arrow" aria-hidden="true">▶</span>
         </button>
 
+        <!-- ПОДМЕНЮТО на "Работно пространство". Скрито (hidden), докато не се разгъне -->
         <div id="workspace-submenu" class="dashboard-subnav" hidden>
 
+          <!-- Подбутон "Документи"; sub-item = по-малък, с отстъп -->
           <button class="dashboard-nav-item sub-item" data-section="documents" type="button">
             Документи
           </button>
 
+          <!-- Подбутон "Задачи" -->
           <button class="dashboard-nav-item sub-item" data-section="tasks" type="button">
             Задачи
           </button>
 
+          <!-- Подбутон "Календар" -->
           <button class="dashboard-nav-item sub-item" data-section="calendar" type="button">
             Календар
           </button>
 
+          <!-- Подбутон "Комуникация" -->
           <button class="dashboard-nav-item sub-item" data-section="communication" type="button">
             Комуникация
           </button>
 
+          <!-- Подбутон "Файлове" -->
           <button class="dashboard-nav-item sub-item" data-section="files" type="button">
             Файлове
           </button>
 
         </div>
 
+        <!-- БУТОН "Настройки" -->
         <button class="dashboard-nav-item" data-section="settings" type="button">
+          <!-- Иконка "плъзгачи": три вертикални линии (по две части) и три къси хоризонтални чертички -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
+            <!-- <line> чертае права линия от (x1,y1) до (x2,y2) -->
             <line x1="4" y1="21" x2="4" y2="14" />
             <line x1="4" y1="10" x2="4" y2="3" />
             <line x1="12" y1="21" x2="12" y2="12" />
@@ -79,7 +149,9 @@
 
       </nav>
 
+      <!-- Връзка "Изход" най-долу в страничната лента; dashboard.js я прихваща и изход от акаунта -->
       <a class="dashboard-signout" href="#" id="logout-btn">
+        <!-- Иконка "врата със стрелка" -->
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
           <polyline points="16 17 21 12 16 7" />
@@ -90,21 +162,27 @@
 
     </aside>
 
+    <!-- <main> е ГЛАВНОТО СЪДЪРЖАНИЕ отдясно -->
     <main class="dashboard-main">
 
+      <!-- Горна лента: поздрав отляво, профил отдясно -->
       <header class="dashboard-header">
 
+        <!-- Поздравът -->
         <div class="dashboard-welcome">
           <h1>Добре дошли в EduNex</h1>
           <p>Документи, задачи, календар и комуникация на едно място.</p>
         </div>
 
+        <!-- Профилът на потребителя -->
         <div class="dashboard-profile">
 
+          <!-- Кръгче с буква "E" (аватар) -->
           <div class="profile-avatar">
             E
           </div>
 
+          <!-- Име и роля; първоначално пише "Зареждане...", после JS ги заменя с истинските -->
           <div class="profile-info">
             <strong id="profile-name">
               Зареждане...
@@ -119,17 +197,23 @@
 
       </header>
 
+      <!-- Съобщение за "изчакване" (когато Microsoft ограничи заявките). Скрито по подразбиране. role="status" и aria-live="polite" карат екранните четци да го прочетат, когато се появи -->
       <p class="todo-throttle-status" id="microsoft-throttle-countdown" role="status" aria-live="polite" hidden></p>
 
+      <!-- СЕКЦИЯ "НАЧАЛО" - показва се първа -->
       <section id="home-section" class="dashboard-section">
 
+        <!-- Заглавие на секцията -->
         <div class="section-heading">
           <h2>Вашето работно пространство</h2>
         </div>
 
+        <!-- Четири карти с бройки -->
         <div class="workspace-cards home-metrics-grid">
 
+          <!-- Карта 1: Документи -->
           <div class="workspace-card home-metric-card">
+            <!-- Иконка "лист хартия" -->
             <span class="metric-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                 <polyline points="14 2 14 8 20 8" />
@@ -137,11 +221,14 @@
                 <line x1="16" y1="17" x2="8" y2="17" />
               </svg></span>
             <h3>Документи</h3>
+            <!-- Числото; "—" е временен знак, докато JS зареди истинската стойност -->
             <strong class="metric-value" id="home-documents-count">—</strong>
             <p>Активни документи</p>
           </div>
 
+          <!-- Карта 2: Задачи -->
           <div class="workspace-card home-metric-card">
+            <!-- Иконка "отметка в квадрат" -->
             <span class="metric-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
                 <polyline points="9 11 12 14 22 4" />
                 <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
@@ -151,7 +238,9 @@
             <p>Активни задачи</p>
           </div>
 
+          <!-- Карта 3: Събития -->
           <div class="workspace-card home-metric-card">
+            <!-- Иконка "календар" -->
             <span class="metric-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="3" y="4" width="18" height="18" rx="2" />
                 <line x1="16" y1="2" x2="16" y2="6" />
@@ -163,7 +252,9 @@
             <p>Предстоящи събития</p>
           </div>
 
+          <!-- Карта 4: Съобщения -->
           <div class="workspace-card home-metric-card">
+            <!-- Иконка "плик" -->
             <span class="metric-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
                 <polyline points="22,6 12,13 2,6" />
@@ -180,28 +271,17 @@
 
       <!--
         ===================================================================
-        AI АСИСТЕНТ - временно изключен (целият код е в този коментар).
-        За да го включиш отново:
-          1) върни бутона от част 1 в <nav class="dashboard-nav">, веднага
-             след бутона "Начало";
-          2) върни секцията от част 2 на това място (преди #documents-section);
-          3) разкоментирай кода в dashboard.js (блокът "AI АСИСТЕНТ");
-          4) разкоментирай маршрута /api/dify/chat във worker.js и задай
+        AI АСИСТЕНТ - бутонът в менюто вече се ВИЖДА (изключен, със значка
+        "Скоро"), но самата секция по-долу остава В КОМЕНТАР, затова не
+        може да бъде отворена.
+        За да я включите в бъдеще:
+          1) махнете атрибутите disabled и aria-disabled от бутона
+             "AI Асистент" горе в менюто и добавете data-section="ai";
+          2) върнете секцията по-долу извън коментара (преди #documents-section);
+          3) разкоментирайте кода в dashboard.js (блокът "AI АСИСТЕНТ");
+          4) разкоментирайте маршрута /api/dify/chat във worker.js и задайте
              DIFY_API_KEY в Cloudflare.
         ===================================================================
-
-        ЧАСТ 1: бутон в страничната навигация
-
-        <button class="dashboard-nav-item" type="button" disabled aria-disabled="true" title="Скоро налично">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
-            <path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
-          </svg>
-          <span>AI Асистент</span>
-          <span class="nav-badge">Скоро</span>
-        </button>
-
-        ЧАСТ 2: секция "AI Асистент"
 
       <section id="ai-section" class="dashboard-section" hidden>
 
@@ -234,6 +314,7 @@
       </section>
       -->
 
+      <!-- СЕКЦИЯ "ДОКУМЕНТИ" (Microsoft Excel). Скрита, докато не се избере от менюто -->
       <section id="documents-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
@@ -242,56 +323,71 @@
           </div>
         </div>
 
+        <!-- Контейнер, който подрежда картите една под друга -->
         <div class="workspace-stack">
           <div class="workspace-card">
             <h3>Microsoft Excel 365</h3>
+            <!-- Кратко обяснение за какво служи картата -->
             <p class="excel-help">
               Управлявайте файловете и данните в работните книги, свързани с
               вашия Microsoft акаунт.
             </p>
 
+            <!-- Ред с два бутона за начало -->
             <div class="excel-action-row">
+              <!-- Показва списък с файловете в Microsoft акаунта -->
               <button class="btn btn-secondary" id="excel-list-files" type="button">
                 Списък с файлове
               </button>
+              <!-- Показва списък само с Excel работните книги -->
               <button class="btn btn-primary" id="excel-list-workbooks" type="button">
                 Списък с работни книги
               </button>
             </div>
 
+            <!-- Ред за състоянието (напр. "Зареждане..." или съобщение за грешка) -->
             <p class="excel-status" id="excel365-status" role="status" aria-live="polite">
               Изберете действие, за да започнете.
             </p>
 
+            <!-- Първа двойка панели: файлове (ляво) и работни книги (дясно) -->
             <div class="excel-results-grid">
+              <!-- Панел "Файлове" -->
               <section class="excel-panel" aria-labelledby="excel-files-heading">
                 <h4 id="excel-files-heading">Файлове</h4>
+                <!-- Списък, в който JS ще слага намерените файлове -->
                 <ul id="excel-files-list" class="excel-results-list">
                   <li>Все още не са заредени файлове.</li>
                 </ul>
               </section>
 
+              <!-- Панел "Работни книги" -->
               <section class="excel-panel" aria-labelledby="excel-workbooks-heading">
                 <h4 id="excel-workbooks-heading">Работни книги</h4>
                 <label for="excel-workbook-select">Избери работна книга</label>
+                <!-- <select> е падащ списък за избор; <option> са отделните възможности -->
                 <select id="excel-workbook-select">
                   <option value="">Първо зареди работните книги</option>
                 </select>
 
                 <div class="excel-action-row">
+                  <!-- Бутон, който е изключен, докато не е избрана книга -->
                   <button class="btn btn-secondary" id="excel-list-worksheets" type="button" disabled>
                     Списък с работни листове
                   </button>
                 </div>
 
                 <label for="excel-worksheet-select">Работен лист</label>
+                <!-- Падащ списък с листове; изключен, докато не е избрана книга -->
                 <select id="excel-worksheet-select" disabled>
                   <option value="">Избери работна книга</option>
                 </select>
 
+                <!-- Форма за създаване на нов работен лист -->
                 <form class="excel-form" id="excel-create-worksheet-form">
                   <label for="excel-new-worksheet-name">Създай работен лист</label>
                   <div class="excel-action-row">
+                    <!-- maxlength="31" - Excel позволява имена до 31 знака; required = задължително поле -->
                     <input id="excel-new-worksheet-name" type="text" maxlength="31" placeholder="Име на работния лист"
                       required>
                     <button class="btn btn-secondary" type="submit" disabled>
@@ -302,32 +398,40 @@
               </section>
             </div>
 
+            <!-- Втора двойка панели: четене (ляво) и писане (дясно) -->
             <div class="excel-results-grid">
+              <!-- Панел "Прочети данни" -->
               <section class="excel-panel" aria-labelledby="excel-read-heading">
                 <h4 id="excel-read-heading">Прочети данни от лист</h4>
                 <label for="excel-read-address">Диапазон (остави празно за използвания диапазон)</label>
                 <div class="excel-action-row">
+                  <!-- Диапазон = група клетки, например A1:D20 (от клетка A1 до D20) -->
                   <input id="excel-read-address" type="text" placeholder="Например A1:D20">
                   <button class="btn btn-secondary" id="excel-read-data" type="button" disabled>
                     Прочети данни
                   </button>
                 </div>
+                <!-- Тук JS рисува таблицата с прочетените данни. aria-live обявява промените на екранните четци -->
                 <div class="excel-table-wrap" id="excel-data-output" aria-live="polite">
                   <p>Тук ще се покажат данните от избрания работен лист.</p>
                 </div>
               </section>
 
+              <!-- Панел "Запиши данни" -->
               <section class="excel-panel" aria-labelledby="excel-write-heading">
                 <h4 id="excel-write-heading">Запиши данни в лист</h4>
                 <label for="excel-write-address">Начална клетка</label>
+                <!-- value="A1" е предварително написаната стойност -->
                 <input id="excel-write-address" type="text" value="A1" placeholder="Например A1">
                 <label for="excel-write-values">Данни (колоните раздели с Tab, редовете с нов ред)</label>
+                <!-- <textarea> е голямо поле за много реда текст. &#9; е знакът Tab, &#10; е нов ред -->
                 <textarea id="excel-write-values" rows="6" placeholder="Име&#9;Оценка&#10;Алекс&#9;6"></textarea>
                 <button class="btn btn-primary" id="excel-write-data" type="button" disabled>
                   Запиши данни
                 </button>
               </section>
 
+              <!-- Панел "Изчисти данни" -->
               <section class="excel-panel" aria-labelledby="excel-clear-heading">
                 <h4 id="excel-clear-heading">Изчисти данни от лист</h4>
                 <label for="excel-clear-address">Диапазон за изчистване</label>
@@ -341,9 +445,11 @@
                   и клетките.</p>
               </section>
 
+              <!-- Панел "Търси" -->
               <section class="excel-panel" aria-labelledby="excel-search-heading">
                 <h4 id="excel-search-heading">Търси в работен лист</h4>
                 <label for="excel-search-query">Текст за търсене</label>
+                <!-- type="search" е поле за търсене -->
                 <input id="excel-search-query" type="search" placeholder="Въведи текст">
                 <label for="excel-search-address">Диапазон (остави празно за използвания диапазон)</label>
                 <div class="excel-action-row">
@@ -352,6 +458,7 @@
                     Търси
                   </button>
                 </div>
+                <!-- Списък с намерените клетки -->
                 <ul id="excel-search-results" class="excel-results-list">
                   <li>Резултатите от търсенето ще се покажат тук.</li>
                 </ul>
@@ -362,6 +469,7 @@
 
       </section>
 
+      <!-- СЕКЦИЯ "ЗАДАЧИ" (Microsoft To Do) -->
       <section id="tasks-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
@@ -376,10 +484,13 @@
 
             <h3>Моите задачи</h3>
 
+            <!-- Формите за създаване; скрити, докато Microsoft не е свързан -->
             <div id="microsoft-todo-controls" hidden>
+              <!-- Форма: нов списък със задачи -->
               <form class="todo-create-form" id="create-microsoft-list-form">
                 <label for="microsoft-list-name">Нов Microsoft To Do списък</label>
                 <div class="todo-create-fields">
+                  <!-- maxlength="255" - най-много 255 знака -->
                   <input id="microsoft-list-name" name="displayName" type="text" maxlength="255"
                     placeholder="Например: Учебни задачи" required>
                   <button class="btn btn-primary" type="submit">
@@ -388,6 +499,7 @@
                 </div>
               </form>
 
+              <!-- Форма: нова задача в избран списък -->
               <form class="todo-create-form" id="create-microsoft-task-form">
                 <label for="microsoft-task-list">Списък</label>
                 <select id="microsoft-task-list" name="listId" required>
@@ -404,6 +516,7 @@
               </form>
             </div>
 
+            <!-- Списъкът със задачите; JS го попълва -->
             <ul id="my-tasks">
               <li>Зареждане...</li>
             </ul>
@@ -414,6 +527,7 @@
 
       </section>
 
+      <!-- СЕКЦИЯ "КАЛЕНДАР" (Outlook календар) -->
       <section id="calendar-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
@@ -422,25 +536,33 @@
           </div>
         </div>
 
+        <!-- m365-card = карта за инструмент на Microsoft 365 -->
         <div class="workspace-card m365-card">
           <h3>Outlook календар</h3>
           <p class="m365-help">Преглеждайте и управлявайте календари и събития в свързания Microsoft акаунт.</p>
+          <!-- Ред с бутони за календари -->
           <div class="m365-action-row">
             <button class="btn btn-secondary" id="outlook-list-calendar-groups" type="button">Календарни групи</button>
             <button class="btn btn-primary" id="outlook-list-calendars" type="button">Зареди календари</button>
+            <!-- Избор на календар; първата опция е основният календар -->
             <select id="outlook-calendar-select" aria-label="Избери календар">
               <option value="">Основен календар</option>
             </select>
           </div>
+          <!-- Панел със събития -->
           <div class="m365-panel">
             <h4>Събития</h4>
             <div class="m365-action-row">
+              <!-- Период "От" - дата и час -->
               <label>От
                 <span class="outlook-event-date-time">
+                  <!-- type="date" е поле с календарче -->
                   <input id="outlook-events-start" type="date">
+                  <!-- Падащ списък с часове; JS го пълни -->
                   <select class="outlook-event-time" id="outlook-events-start-time" aria-label="Начален час"></select>
                 </span>
               </label>
+              <!-- Период "До" - дата и час -->
               <label>До
                 <span class="outlook-event-date-time">
                   <input id="outlook-events-end" type="date">
@@ -449,26 +571,34 @@
               </label>
               <button class="btn btn-secondary" id="outlook-list-events" type="button">Зареди събития</button>
             </div>
+            <!-- Търсене на събитие -->
             <div class="m365-action-row">
               <input id="outlook-event-search" type="search" placeholder="Търси събитие">
               <button class="btn btn-secondary" id="outlook-search-events" type="button">Търси</button>
             </div>
+            <!-- Списък с календарни групи -->
             <ul class="m365-results" id="outlook-calendar-groups">
               <li>Календарните групи не са заредени.</li>
             </ul>
+            <!-- Списък със събития -->
             <ul class="m365-results" id="outlook-events-list">
               <li>Събитията не са заредени.</li>
             </ul>
+            <!-- Ред за състоянието -->
             <p class="m365-status" id="outlook-calendar-status" role="status" aria-live="polite">Избери действие, за да
               започнеш.</p>
+            <!-- Подробности за избрано събитие; скрити по подразбиране -->
             <div id="outlook-event-detail" class="m365-detail" hidden></div>
           </div>
+          <!-- Мрежа с формата за събитие -->
           <div class="m365-results-grid outlook-event-results-grid">
+            <!-- Форма за създаване/редактиране на събитие -->
             <form class="m365-panel" id="outlook-event-form">
               <h4 id="outlook-event-form-title">Създай събитие</h4>
               <label for="outlook-event-subject">Заглавие</label>
               <input id="outlook-event-subject" type="text" maxlength="255" required>
               <div class="m365-action-row">
+                <!-- Начало на събитието -->
                 <label>Начало
                   <span class="outlook-event-date-time">
                     <input id="outlook-event-start" type="date" required>
@@ -476,6 +606,7 @@
                       required></select>
                   </span>
                 </label>
+                <!-- Край на събитието -->
                 <label>Край
                   <span class="outlook-event-date-time">
                     <input id="outlook-event-end" type="date" required>
@@ -489,9 +620,12 @@
               <label for="outlook-event-body">Описание</label>
               <textarea id="outlook-event-body" rows="3"></textarea>
               <div class="m365-action-row">
+                <!-- Основният бутон; текстът му се сменя при редакция -->
                 <button class="btn btn-primary" id="outlook-save-event" type="submit">Създай събитие</button>
+                <!-- Показва се само при редакция -->
                 <button class="btn btn-secondary" id="outlook-cancel-event-edit" type="button" hidden>Откажи
                   редакцията</button>
+                <!-- Показва се само при редакция -->
                 <button class="btn btn-secondary" id="outlook-delete-event" type="button" hidden>Изтрий събитие</button>
               </div>
             </form>
@@ -500,6 +634,7 @@
 
       </section>
 
+      <!-- СЕКЦИЯ "КОМУНИКАЦИЯ" (Outlook поща и Teams) -->
       <section id="communication-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
@@ -508,24 +643,30 @@
           </div>
         </div>
 
+        <!-- Карта "Microsoft Outlook" (имейли) -->
         <div class="workspace-card m365-card">
           <h3>Microsoft Outlook</h3>
           <p class="m365-help">Преглеждайте поща, създавайте и изпращайте имейли, управлявайте чернови и прикачени
             файлове.</p>
           <div class="m365-action-row">
+            <!-- Зарежда входящата поща -->
             <button class="btn btn-primary" id="outlook-list-messages" type="button">Зареди входящи</button>
+            <!-- Зарежда черновите -->
             <button class="btn btn-secondary" id="outlook-list-drafts" type="button">Чернови</button>
           </div>
           <p class="m365-status" id="outlook-mail-status" role="status" aria-live="polite">Избери действие, за да
             започнеш.</p>
           <div class="m365-results-grid">
+            <!-- Панел "Имейли" -->
             <section class="m365-panel">
               <h4>Имейли</h4>
               <ul class="m365-results" id="outlook-messages-list">
                 <li>Съобщенията не са заредени.</li>
               </ul>
+              <!-- <article> тук показва прочетения имейл; скрит докато не се избере -->
               <article class="m365-detail" id="outlook-message-detail" hidden></article>
             </section>
+            <!-- Панел "Напиши имейл" -->
             <section class="m365-panel">
               <h4>Напиши имейл</h4>
               <form id="outlook-compose-form">
@@ -536,16 +677,20 @@
                 <label for="outlook-compose-body">Съобщение</label>
                 <textarea id="outlook-compose-body" rows="7" required></textarea>
                 <div class="m365-action-row">
+                  <!-- Запазва имейла като чернова -->
                   <button class="btn btn-secondary" id="outlook-save-draft" type="button">Запази чернова</button>
+                  <!-- Изпраща имейла -->
                   <button class="btn btn-primary" type="submit">Изпрати</button>
                 </div>
               </form>
               <label for="outlook-draft-attachment-file">Прикачи файл към избрана чернова</label>
               <div class="m365-action-row">
+                <!-- Свой "избор на файл": истинското поле е скрито (sr-only = видимо само за екранни четци), а красивият бутон е <label> -->
                 <div class="file-picker">
                   <input class="file-picker-input sr-only" id="outlook-draft-attachment-file" type="file">
                   <label class="btn btn-secondary file-picker-button" for="outlook-draft-attachment-file">Избери
                     файл</label>
+                  <!-- Показва името на избрания файл -->
                   <span class="file-picker-name">Няма избран файл</span>
                 </div>
                 <button class="btn btn-secondary" id="outlook-add-draft-attachment" type="button" disabled>Добави
@@ -556,8 +701,10 @@
           </div>
         </div>
 
+        <!-- Карта "Microsoft Teams" -->
         <div class="workspace-card m365-card">
           <h3>Microsoft Teams</h3>
+          <!-- Важна бележка: Teams работи само с работен/училищен акаунт -->
           <p class="teams-account-note">Нужен е работен / училищен акаунт за да работи връзката.</p>
           <p class="m365-help">Преглеждайте екипи, канали и чатове, четете и изпращайте съобщения.</p>
 
@@ -569,6 +716,7 @@
 
           <p class="m365-status" id="teams-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
 
+          <!-- Първа двойка панели: Екипи/канали и Чатове -->
           <div class="m365-results-grid">
             <section class="m365-panel">
               <h4>Екипи и канали</h4>
@@ -601,6 +749,7 @@
             </section>
           </div>
 
+          <!-- Втора двойка панели: съобщения в канал и в чат -->
           <div class="m365-results-grid">
             <section class="m365-panel">
               <h4>Съобщения в канала</h4>
@@ -625,11 +774,13 @@
             </section>
           </div>
 
+          <!-- Подробности за създадена Teams среща (линк и т.н.); скрити по подразбиране -->
           <div id="teams-meeting-detail" class="m365-detail" hidden></div>
         </div>
 
       </section>
 
+      <!-- СЕКЦИЯ "ФАЙЛОВЕ" (Microsoft OneDrive - облачно хранилище) -->
       <section id="files-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
@@ -643,8 +794,11 @@
           <p class="m365-help">Управлявайте файлове и папки в свързания Microsoft OneDrive.</p>
 
           <div class="m365-action-row">
+            <!-- Показва основната папка -->
             <button class="btn btn-primary" id="onedrive-list-root" type="button">Прегледай OneDrive</button>
+            <!-- Показва последно отваряните файлове -->
             <button class="btn btn-secondary" id="onedrive-list-recent" type="button">Последни файлове</button>
+            <!-- Връща една папка нагоре; изключен в основната папка -->
             <button class="btn btn-secondary" id="onedrive-go-up" type="button" disabled>Нагоре</button>
           </div>
 
@@ -652,6 +806,7 @@
           </p>
 
           <div class="m365-results-grid">
+            <!-- Ляв панел: списък и търсене -->
             <section class="m365-panel">
               <h4>Файлове и папки</h4>
               <label for="onedrive-search-query">Търси във OneDrive</label>
@@ -664,10 +819,13 @@
               </ul>
             </section>
 
+            <!-- Десен панел: подробности и действия -->
             <section class="m365-panel">
               <h4>Детайли и действия</h4>
+              <!-- Подробности за избран файл; скрити докато не се избере -->
               <article class="m365-detail" id="onedrive-item-detail" hidden></article>
 
+              <!-- Качване на файл -->
               <label for="onedrive-upload-file">Качи файл</label>
               <div class="file-picker">
                 <input class="file-picker-input sr-only" id="onedrive-upload-file" type="file">
@@ -676,23 +834,27 @@
               </div>
               <button class="btn btn-primary" id="onedrive-upload" type="button">Качи</button>
 
+              <!-- Създаване на папка -->
               <label for="onedrive-folder-name">Нова папка</label>
               <div class="m365-action-row">
                 <input id="onedrive-folder-name" type="text" maxlength="255" placeholder="Име на папката">
                 <button class="btn btn-secondary" id="onedrive-create-folder" type="button">Създай папка</button>
               </div>
 
+              <!-- Създаване на текстов файл -->
               <label for="onedrive-text-name">Нов текстов файл</label>
               <input id="onedrive-text-name" type="text" maxlength="255" placeholder="Например: бележки.txt">
               <textarea id="onedrive-text-content" rows="5" placeholder="Съдържание на файла"></textarea>
               <button class="btn btn-secondary" id="onedrive-create-text-file" type="button">Създай файл</button>
 
+              <!-- Преименуване -->
               <label for="onedrive-new-name">Преименуване</label>
               <div class="m365-action-row">
                 <input id="onedrive-new-name" type="text" maxlength="255" placeholder="Ново име">
                 <button class="btn btn-secondary" id="onedrive-rename" type="button" disabled>Преименувай</button>
               </div>
 
+              <!-- Изтегляне и изтриване на избрания елемент -->
               <div class="m365-action-row">
                 <button class="btn btn-primary" id="onedrive-download" type="button" disabled>Изтегли</button>
                 <button class="btn btn-secondary" id="onedrive-delete" type="button" disabled>Изтрий</button>
@@ -703,12 +865,14 @@
 
       </section>
 
+      <!-- СЕКЦИЯ "НАСТРОЙКИ" -->
       <section id="settings-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
           <h2>Настройки</h2>
         </div>
 
+        <!-- Карта "Свързани акаунти" -->
         <div class="workspace-card settings-card">
           <h3>Свързани акаунти</h3>
 
@@ -716,12 +880,14 @@
             <p class="settings-note">
               Свържете Microsoft акаунт, за да работят Excel, To Do, Outlook, Teams и OneDrive.
             </p>
+            <!-- Стартира свързването с Microsoft -->
             <button class="btn btn-primary" id="connect-microsoft-btn" type="button">
               Свържи или обнови Microsoft акаунт
             </button>
           </div>
         </div>
 
+        <!-- Опасна зона: изтриване на акаунта (картата е в предупредителен вид - danger-card) -->
         <div class="workspace-card settings-card danger-card">
           <h3>Изтриване на акаунта</h3>
           <p>Изтрийте акаунта си и запазените към него данни.</p>
@@ -737,8 +903,11 @@
 
   </div>
 
+  <!-- Зарежда dashboard.js, който прави таблото да работи. Стои най-накрая, за да е готов целият HTML преди скрипта -->
   <script src="dashboard.js?v=20261129-1930"></script>
 
 </body>
+
+<!-- Край на страницата -->
 
 </html>
