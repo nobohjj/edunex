@@ -651,6 +651,17 @@ export default {
       }
 
       try {
+        const userRecord = await env.DB.prepare(`
+          SELECT id
+          FROM users
+          WHERE id = ?
+          LIMIT 1
+        `).bind(userId).first();
+
+        if (!userRecord) {
+          return json({ error: "Акаунтът не беше намерен." }, 404);
+        }
+
         await env.DB.prepare(`DELETE FROM microsoft_oauth_states WHERE user_id = ?`).bind(userId).run();
         await env.DB.prepare(`DELETE FROM microsoft_tokens WHERE user_id = ?`).bind(userId).run();
         await env.DB.prepare(`DELETE FROM tasks WHERE user_id = ?`).bind(userId).run();
@@ -3018,6 +3029,26 @@ export default {
         return json({ item: result });
       } catch (error) {
         return microsoftApiErrorResponse(error, "Неуспешна промяна на OneDrive елемента.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/status") {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      try {
+        const tokenRecord = await env.DB.prepare(`
+          SELECT microsoft_email
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `).bind(userId).first();
+        return json({
+          connected: Boolean(tokenRecord),
+          microsoftEmail: tokenRecord?.microsoft_email || "",
+        });
+      } catch (error) {
+        console.error(error);
+        return json({ error: "Неуспешна проверка на Microsoft връзката." }, 500);
       }
     }
 

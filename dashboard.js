@@ -49,6 +49,12 @@ const teamsChannelsList = document.getElementById("teams-channels-list");
 const teamsChatsList = document.getElementById("teams-chats-list");
 const teamsChannelMessagesList = document.getElementById("teams-channel-messages-list");
 const teamsChatMessagesList = document.getElementById("teams-chat-messages-list");
+const microsoftConnectStatus = document.createElement("p");
+microsoftConnectStatus.id = "microsoft-connect-status";
+if (microsoftConnectControls) {
+  microsoftConnectControls.prepend(microsoftConnectStatus);
+}
+
 const microsoftThrottleCountdown = document.getElementById(
   "microsoft-throttle-countdown",
 );
@@ -193,6 +199,28 @@ currentUserPromise.then((user) => {
       user.name.trim().charAt(0).toUpperCase();
   }
 });
+
+async function refreshMicrosoftConnectionStatus() {
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) return;
+
+  try {
+    const params = new URLSearchParams({ userId: currentUser.id });
+    const response = await fetch(`${apiBase}/api/microsoft/status?${params.toString()}`);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Неуспешна проверка на Microsoft връзката.");
+
+    microsoftConnectStatus.textContent = result.connected
+      ? `Microsoft акаунт свързан: ${result.microsoftEmail || "Свързан"}`
+      : "Microsoft акаунт не е свързан.";
+  } catch (error) {
+    microsoftConnectStatus.textContent = error.message;
+  }
+
+  if (microsoftConnectControls) microsoftConnectControls.hidden = false;
+}
+
+refreshMicrosoftConnectionStatus();
 
 currentUserPromise.then((user) => {
   if (user) {
