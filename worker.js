@@ -2896,26 +2896,29 @@ export default {
       }
     }
 
-    if (request.method === "PUT" && url.pathname === "/api/microsoft/onedrive/upload") {
+    if (request.method === "POST" && url.pathname === "/api/microsoft/onedrive/upload/session") {
       const body = await readBody();
       const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
       const parentItemId = typeof body?.parentItemId === "string" ? body.parentItemId.trim() : "";
       const name = typeof body?.name === "string" ? body.name.trim() : "";
-      const contentBytes = typeof body?.contentBytes === "string" ? body.contentBytes : "";
-      if (!userId || !name || !contentBytes) return json({ error: "Липсват потребител, име или съдържание на файла." }, 400);
+      const size = typeof body?.size === "number" ? body.size : 0;
+      if (!userId || !name || !Number.isFinite(size) || size <= 0) return json({ error: "Липсват потребител, име или размер на файла." }, 400);
       try {
-        const rawBytes = Uint8Array.from(atob(contentBytes), (character) => character.charCodeAt(0));
-        if (rawBytes.length > 4 * 1024 * 1024) return json({ error: "Файлът може да бъде до 4 MB." }, 400);
         const parentPath = parentItemId && parentItemId !== "root"
           ? `/me/drive/items/${encodeURIComponent(parentItemId)}:/`
           : "/me/drive/root:/";
-        const path = `${parentPath}${encodeURIComponent(name)}:/content`;
+        const path = `${parentPath}${encodeURIComponent(name)}:/createUploadSession`;
         const result = await requestMicrosoftGraphApi(userId, path, {
-          method: "PUT",
-          headers: { "Content-Type": "application/octet-stream" },
-          body: rawBytes,
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item: {
+              "@microsoft.graph.conflictBehavior": "rename",
+              name,
+            },
+          }),
         });
-        return json({ item: result }, 201);
+        return json({ uploadUrl: result?.uploadUrl, expirationDateTime: result?.expirationDateTime });
       } catch (error) {
         return microsoftApiErrorResponse(error, "Неуспешно качване на файла.");
       }

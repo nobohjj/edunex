@@ -2251,19 +2251,35 @@ document.getElementById("onedrive-upload")?.addEventListener("click", (event) =>
   runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
     const file = document.getElementById("onedrive-upload-file").files[0];
     if (!file) throw new Error("Избери файл за качване.");
-    if (file.size > 4 * 1024 * 1024) throw new Error("Първоначалната версия поддържа качване до 4 MB.");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let binary = "";
-    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-    }
-    await requestMicrosoftFeature("/api/microsoft/onedrive/upload", {
-      method: "PUT",
-      body: { parentItemId: onedriveCurrentFolderId, name: file.name, contentBytes: btoa(binary) },
+
+    const session = await requestMicrosoftFeature("/api/microsoft/onedrive/upload/session", {
+      method: "POST",
+      body: { parentItemId: onedriveCurrentFolderId, name: file.name, size: file.size },
     });
+
+    const uploadUrl = session.uploadUrl;
+    if (!uploadUrl) throw new Error("Microsoft не върна адрес за качване на файла.");
+
+    const chunkSize = 5 * 1024 * 1024;
+    for (let start = 0; start < file.size; start += chunkSize) {
+      const end = Math.min(start + chunkSize, file.size);
+      const chunk = file.slice(start, end);
+      const response = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+        },
+        body: chunk,
+      });
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || `Грешка при качване на част от файла (${response.status}).`);
+      }
+      onedriveStatus.textContent = `Качване: ${Math.round((end / file.size) * 100)}%.`;
+    }
     document.getElementById("onedrive-upload-file").value = "";
     await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
-    onedriveStatus.textContent = `Файлът „${file.name}“ е качен.`;
+    onedriveStatus.textContent = `Файлът „${file.name}“ е качен успешно.`;
   }));
 
 document.getElementById("onedrive-rename")?.addEventListener("click", (event) =>
