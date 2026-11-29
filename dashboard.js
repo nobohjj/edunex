@@ -1170,14 +1170,30 @@ async function requestMicrosoftFeature(endpoint, { method = "GET", query, body }
     userId: currentUser.id,
     ...(query || {}),
   });
-  const response = await fetch(`${apiBase}${endpoint}?${params.toString()}`, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body
-      ? JSON.stringify({ ...body, userId: currentUser.id })
-      : undefined,
-  });
-  const result = await response.json();
+  let response;
+  try {
+    response = await fetch(`${apiBase}${endpoint}?${params.toString()}`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body
+        ? JSON.stringify({ ...body, userId: currentUser.id })
+        : undefined,
+    });
+  } catch (error) {
+    if (endpoint.startsWith("/api/microsoft/onedrive/")) {
+      throw new Error("Неуспешна връзка с OneDrive API. Проверете интернет връзката, деплоймента на worker-а и CORS настройките.");
+    }
+    throw error;
+  }
+
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(endpoint.startsWith("/api/microsoft/onedrive/")
+      ? "Worker-ът не върна валиден OneDrive отговор. Може route-ът да не е деплоен."
+      : "Worker-ът не върна валиден JSON отговор.");
+  }
 
   if (!response.ok) {
     const message =
