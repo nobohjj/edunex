@@ -109,7 +109,12 @@ if (hash === "register") {
   activateTab("register");
 }
 
-const oauthError = new URLSearchParams(window.location.search).get("error");
+const authSearchParams = new URLSearchParams(window.location.search);
+const oauthError = authSearchParams.get("error");
+
+if (authSearchParams.get("microsoftConnected") === "1") {
+  localStorage.removeItem("edunexUser");
+}
 if (oauthError) {
   window.alert(`OAuth удостоверяването не бе успешно: ${oauthError}`);
 }

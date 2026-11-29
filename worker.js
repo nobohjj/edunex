@@ -1066,7 +1066,7 @@ export default {
           .run();
 
         return Response.redirect(
-          "https://nobohjj.github.io/edunex/dashboard.html",
+          "https://nobohjj.github.io/edunex/auth.html?microsoftConnected=1#login",
           302
         );
       } catch {
