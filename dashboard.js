@@ -2467,8 +2467,10 @@ document.getElementById("delete-account-btn")?.addEventListener("click", async (
   }
 
   try {
-    const currentUser = await currentUserPromise;
-    if (!currentUser?.id) throw new Error("Профилът няма валиден ID.");
+    const currentUser = (await currentUserPromise) || storedUser;
+    if (!currentUser?.id) {
+      throw new Error("Профилът няма валиден ID. Излезте и влезте отново, след което опитайте пак.");
+    }
 
     const url = localBackend
       ? "/api/auth/account"
@@ -2483,6 +2485,7 @@ document.getElementById("delete-account-btn")?.addEventListener("click", async (
       throw new Error(result.error || "Неуспешно изтриване на акаунта.");
     }
     localStorage.removeItem("edunexUser");
+    localStorage.removeItem("edunexMicrosoftConsent");
     window.location.assign("auth.html#register");
   } catch (error) {
     alert(error.message);
