@@ -1752,7 +1752,7 @@ body.dashboard-page .dashboard-brand {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 10px;
+  padding: 4px 15px;
   font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: -0.045em;
@@ -2182,26 +2182,41 @@ body.dashboard-page :is(input, select, textarea):where(:not([type="checkbox"], [
   box-shadow: var(--ring);
 }
 
-body.dashboard-page input[type="file"] {
-  max-width: 100%;
-  color: var(--muted);
-  font-size: 0.88rem;
+body.dashboard-page input[type="checkbox"] {
+  accent-color: var(--primary);
 }
 
-body.dashboard-page input[type="file"]::file-selector-button {
-  margin-right: 12px;
-  padding: 9px 16px;
-  border: 1px solid rgba(16, 24, 32, 0.14);
-  border-radius: 999px;
-  background: #fff;
+/* Собствено копче „Избери файл“ — родното на браузъра е на езика на браузъра */
+body.dashboard-page .file-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  gap: 12px;
+  min-width: 0;
+}
+
+body.dashboard-page .file-picker .file-picker-button {
+  display: inline-flex;
+  flex: none;
   color: var(--text);
-  font: inherit;
-  font-weight: 600;
+  font-size: 0.9rem;
+  font-weight: 700;
   cursor: pointer;
 }
 
-body.dashboard-page input[type="checkbox"] {
-  accent-color: var(--primary);
+body.dashboard-page .file-picker-input:focus-visible + .file-picker-button {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+body.dashboard-page .file-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 body.dashboard-page .todo-create-form label,

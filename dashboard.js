@@ -1233,7 +1233,9 @@ async function requestMicrosoftFeature(endpoint, { method = "GET", query, body }
       error.silent = true;
       throw error;
     }
-    const detail = [
+    // За липсващ работен / училищен акаунт техническите детайли не се показват
+    const hideDetail = result.graphCode === "WorkOrSchoolAccountRequired";
+    const detail = hideDetail ? [] : [
       result.graphCode ? `Код: ${result.graphCode}` : "",
       result.graphStatus ? `HTTP ${result.graphStatus}` : "",
       result.requestId ? `Request ID: ${result.requestId}` : "",
@@ -1607,6 +1609,17 @@ document.getElementById("outlook-add-draft-attachment")?.addEventListener("click
       },
     });
     outlookMailStatus.textContent = `Файлът „${file.name}“ е добавен към черновата.`;
+  });
+});
+
+// Собствено копче „Избери файл“: показва името на избрания файл на български
+document.querySelectorAll(".file-picker").forEach((picker) => {
+  const input = picker.querySelector('input[type="file"]');
+  const name = picker.querySelector(".file-picker-name");
+  if (!input || !name) return;
+  const emptyText = name.textContent;
+  input.addEventListener("change", () => {
+    name.textContent = input.files?.[0]?.name || emptyText;
   });
 });
 
@@ -2305,7 +2318,9 @@ document.getElementById("onedrive-upload")?.addEventListener("click", (event) =>
       }
       onedriveStatus.textContent = `Качване: ${Math.round((end / file.size) * 100)}%.`;
     }
-    document.getElementById("onedrive-upload-file").value = "";
+    const uploadInput = document.getElementById("onedrive-upload-file");
+    uploadInput.value = "";
+    uploadInput.dispatchEvent(new Event("change")); // връща „Няма избран файл“
     await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
     onedriveStatus.textContent = `Файлът „${file.name}“ е качен успешно.`;
   }));

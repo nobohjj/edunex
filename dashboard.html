@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EduNex | Dashboard</title>
   <meta name="description" content="Работно пространство на EduNex">
-  <link rel="stylesheet" href="styles.css?v=20261129-1830">
+  <link rel="stylesheet" href="styles.css?v=20261129-1930">
 </head>
 
 <body class="dashboard-page">
@@ -16,7 +16,6 @@
     <aside class="dashboard-sidebar">
 
       <a class="dashboard-brand" href="dashboard.html">
-        <span class="brand-mark" aria-hidden="true">E</span>
         <span>EduNex</span>
       </a>
 
@@ -526,7 +525,12 @@
               </form>
               <label for="outlook-draft-attachment-file">Прикачи файл към избрана чернова</label>
               <div class="m365-action-row">
-                <input id="outlook-draft-attachment-file" type="file">
+                <div class="file-picker">
+                  <input class="file-picker-input sr-only" id="outlook-draft-attachment-file" type="file">
+                  <label class="btn btn-secondary file-picker-button" for="outlook-draft-attachment-file">Избери
+                    файл</label>
+                  <span class="file-picker-name">Няма избран файл</span>
+                </div>
                 <button class="btn btn-secondary" id="outlook-add-draft-attachment" type="button" disabled>Добави
                   прикачен файл</button>
               </div>
@@ -648,7 +652,11 @@
               <article class="m365-detail" id="onedrive-item-detail" hidden></article>
 
               <label for="onedrive-upload-file">Качи файл</label>
-              <input id="onedrive-upload-file" type="file">
+              <div class="file-picker">
+                <input class="file-picker-input sr-only" id="onedrive-upload-file" type="file">
+                <label class="btn btn-secondary file-picker-button" for="onedrive-upload-file">Избери файл</label>
+                <span class="file-picker-name">Няма избран файл</span>
+              </div>
               <button class="btn btn-primary" id="onedrive-upload" type="button">Качи</button>
 
               <label for="onedrive-folder-name">Нова папка</label>
@@ -712,7 +720,7 @@
 
   </div>
 
-  <script src="dashboard.js?v=20261129-1715"></script>
+  <script src="dashboard.js?v=20261129-1930"></script>
 
 </body>
 
