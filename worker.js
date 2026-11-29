@@ -397,6 +397,16 @@ export default {
         return json({ error: error.message }, 404);
       }
       if (Number.isInteger(error?.graphStatus)) {
+        if (error.graphStatus === 403) {
+          return json(
+            {
+              error: "Microsoft не е дал разрешение за Teams. Излез и свържи Microsoft акаунта отново, за да одобриш Teams достъпа.",
+              graphStatus: error.graphStatus,
+              ...(error.graphCode ? { graphCode: error.graphCode } : {})
+            },
+            403
+          );
+        }
         const status = error.graphStatus === 429 ? 503 : error.graphStatus;
         return json(
           {
@@ -797,6 +807,7 @@ export default {
           redirect_uri: env.MICROSOFT_REDIRECT_URI,
           response_mode: "query",
           scope: microsoftScopes.join(" "),
+          prompt: "consent",
           state,
           code_challenge: codeChallenge,
           code_challenge_method: "S256"
