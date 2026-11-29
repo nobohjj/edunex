@@ -2439,7 +2439,17 @@ document.getElementById("delete-account-btn")?.addEventListener("click", async (
   }
 
   try {
-    const response = await fetch("/api/auth/account", { method: "DELETE" });
+    const currentUser = await currentUserPromise;
+    if (!currentUser?.id) throw new Error("Профилът няма валиден ID.");
+
+    const url = localBackend
+      ? "/api/auth/account"
+      : `${apiBase}/api/auth/account`;
+    const response = await fetch(url, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: localBackend ? undefined : JSON.stringify({ userId: currentUser.id }),
+    });
     const result = await response.json();
     if (!response.ok) {
       throw new Error(result.error || "Неуспешно изтриване на акаунта.");

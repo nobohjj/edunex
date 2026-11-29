@@ -642,6 +642,31 @@ export default {
 
     const url = new URL(request.url);
 
+    if (request.method === "DELETE" && url.pathname === "/api/auth/account") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+
+      if (!userId) {
+        return json({ error: "Липсва потребителски ID." }, 400);
+      }
+
+      try {
+        await env.DB.prepare(`DELETE FROM microsoft_oauth_states WHERE user_id = ?`).bind(userId).run();
+        await env.DB.prepare(`DELETE FROM microsoft_tokens WHERE user_id = ?`).bind(userId).run();
+        await env.DB.prepare(`DELETE FROM tasks WHERE user_id = ?`).bind(userId).run();
+        const result = await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
+
+        if (result.meta?.changes === 0) {
+          return json({ error: "Акаунтът не беше намерен." }, 404);
+        }
+
+        return json({ deleted: true });
+      } catch (error) {
+        console.error(error);
+        return json({ error: "Неуспешно изтриване на акаунта." }, 500);
+      }
+    }
+
     if (request.method === "POST" && url.pathname === "/api/auth/register") {
       const body = await readBody();
 
