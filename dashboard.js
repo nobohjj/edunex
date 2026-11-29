@@ -419,11 +419,6 @@ if (difyForm) {
 
       try {
 
-        const currentUser = await currentUserPromise;
-        if (!currentUser?.id) {
-          throw new Error("Влезте отново, за да използвате AI асистента.");
-        }
-
         const response =
           await fetch(
             `${apiBase}/api/dify/chat`,
@@ -433,8 +428,7 @@ if (difyForm) {
                 "Content-Type": "application/json"
               },
               body: JSON.stringify({
-                message,
-                userId: currentUser.id,
+                message
               })
             }
           );
