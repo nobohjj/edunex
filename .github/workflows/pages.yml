@@ -19,25 +19,11 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Wait for current Pages build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in $(seq 1 12); do
-            status=$(gh api -H 'Accept: application/vnd.github+json' repos/${{ github.repository }}/pages/builds --jq '.[0].status')
-            echo "Current GitHub Pages build status: $status"
-            if [ "$status" != "building" ] && [ "$status" != "queued" ]; then
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "GitHub Pages is still building after the wait period."
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -47,26 +33,6 @@ jobs:
         with:
           path: .
 
-      - name: Deploy to GitHub Pages - attempt 1
-        id: deploy1
-        continue-on-error: true
-        uses: actions/deploy-pages@v5
-
-      - name: Wait before retry 1
-        if: steps.deploy1.outcome == 'failure'
-        run: sleep 60
-
-      - name: Deploy to GitHub Pages - attempt 2
-        id: deploy2
-        continue-on-error: true
-        if: steps.deploy1.outcome == 'failure'
-        uses: actions/deploy-pages@v5
-
-      - name: Wait before retry 2
-        if: steps.deploy2.outcome == 'failure'
-        run: sleep 90
-
-      - name: Deploy to GitHub Pages - attempt 3
-        id: deploy3
-        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v5
