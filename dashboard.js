@@ -1243,8 +1243,6 @@ function populateOutlookEventTimeSelects() {
     "outlook-event-end-time",
     "outlook-events-start-time",
     "outlook-events-end-time",
-    "outlook-schedule-start-time",
-    "outlook-schedule-end-time",
   ].forEach((id) => {
     const select = document.getElementById(id);
     if (!select) return;
@@ -1548,8 +1546,6 @@ function setDefaultOutlookDateRanges() {
   const eventEnd = new Date(eventStart.getTime() + 60 * 60 * 1000);
   setOutlookEventDateTime("outlook-event-start", "outlook-event-start-time", eventStart);
   setOutlookEventDateTime("outlook-event-end", "outlook-event-end-time", eventEnd);
-  setOutlookEventDateTime("outlook-schedule-start", "outlook-schedule-start-time", rangeStart);
-  setOutlookEventDateTime("outlook-schedule-end", "outlook-schedule-end-time", rangeEnd);
 }
 
 async function loadOutlookCalendarData() {
@@ -1796,69 +1792,6 @@ document.getElementById("outlook-delete-event")?.addEventListener("click", (even
     await loadOutlookEvents();
   }),
 );
-
-function formatOutlookScheduleResults(schedules) {
-  if (!Array.isArray(schedules) || !schedules.length) {
-    return "Няма върнати данни за заетост.";
-  }
-
-  return schedules.map((schedule) => {
-    const email = schedule.scheduleId || "Неизвестен имейл";
-
-    if (schedule.error) {
-      const message = String(schedule.error.message || "Неуспешна проверка на заетостта.");
-      if (/unable to resolve|active directory object/i.test(message)) {
-        return `${email}\nГрешка: имейл адресът не е намерен в Microsoft 365 каталога. Провери дали адресът е коректен и принадлежи на организацията.`;
-      }
-      return `${email}\nГрешка: ${message}`;
-    }
-
-    if (!schedule.scheduleItems?.length) {
-      return `${email}\nНяма натоварени периоди за избрания диапазон.`;
-    }
-
-    const items = schedule.scheduleItems.map((item) => {
-      const start = formatMicrosoftDate(item.start?.dateTime);
-      const end = formatMicrosoftDate(item.end?.dateTime);
-      const status = item.status || "натоварен";
-      return `• ${start} – ${end} (${status})`;
-    });
-
-    return `${email}\n${items.join("\n")}`;
-  }).join("\n\n");
-}
-
-document.getElementById("outlook-schedule-form")?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('button[type="submit"]');
-  runMicrosoftFeature(outlookCalendarStatus, button, async () => {
-    const schedules = document
-      .getElementById("outlook-schedule-emails")
-      .value.split(",")
-      .map((email) => email.trim())
-      .filter(Boolean);
-    const start = getOutlookEventDateTime("outlook-schedule-start", "outlook-schedule-start-time");
-    const end = getOutlookEventDateTime("outlook-schedule-end", "outlook-schedule-end-time");
-    if (!start || !end || end <= start) {
-      throw new Error("Избери валиден начален и краен час.");
-    }
-    const startDateTime = start.toISOString();
-    const endDateTime = end.toISOString();
-    const result = await requestMicrosoftFeature("/api/microsoft/calendar/schedule", {
-      method: "POST",
-      body: { schedules, startDateTime, endDateTime },
-    });
-    const formattedResults = formatOutlookScheduleResults(result.schedules);
-    document.getElementById("outlook-schedule-results").textContent = formattedResults;
-
-    const hasError = Array.isArray(result.schedules) &&
-      result.schedules.some((schedule) => schedule.error);
-    outlookCalendarStatus.textContent = hasError
-      ? "Проверката за заетост завърши с грешка за поне един имейл."
-      : "Заетостта е заредена.";
-  });
-});
 
 setDefaultOutlookDateRanges();
 
