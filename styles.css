@@ -168,12 +168,6 @@ img {
   border-color: var(--line);
 }
 
-.btn-google {
-  background: linear-gradient(135deg, #0f7dff, #2c9cff);
-  color: white;
-  box-shadow: 0 18px 25px rgba(17, 114, 255, 0.18);
-}
-
 .btn-microsoft {
   background: linear-gradient(135deg, #2079ff, #4b9dff);
   color: white;
@@ -704,10 +698,6 @@ footer {
   color: var(--text);
   font-weight: 600;
   cursor: pointer;
-}
-
-.social-button.google {
-  background: rgba(255,255,255,0.76);
 }
 
 .social-button.microsoft {

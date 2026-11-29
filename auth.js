@@ -43,14 +43,10 @@ document
   .addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const emails = [
-      form.get("register-google-email"),
-      form.get("register-microsoft-email"),
-    ].filter(Boolean);
+    const emails = [form.get("register-microsoft-email")].filter(Boolean);
     const body = {
       name: form.get("register-name"),
       role: form.get("register-role"),
-      googleEmail: form.get("register-google-email"),
       microsoftEmail: form.get("register-microsoft-email"),
       email:
         emails.find(
@@ -89,8 +85,7 @@ async function submitAuth(endpoint, body) {
         ? {
           name: body.name,
           role: body.role,
-          email: body.email || body.googleEmail || body.microsoftEmail,
-          googleEmail: body.googleEmail,
+          email: body.email || body.microsoftEmail,
           microsoftEmail: body.microsoftEmail,
         }
         : null);
@@ -126,14 +121,11 @@ document
     event.preventDefault();
 
     try {
-      const googleEmail =
-        document.getElementById("login-google-email").value.trim();
       const microsoftEmail =
         document.getElementById("login-microsoft-email").value.trim();
       await submitAuth(`${apiBase}/api/auth/login`, {
-        googleEmail,
         microsoftEmail,
-        email: googleEmail || microsoftEmail,
+        email: microsoftEmail,
         password: document.getElementById("login-password").value,
       });
     } catch (error) {
@@ -155,11 +147,7 @@ if (localBackend) {
       if (session?.registrationEmail) {
         activateTab("register");
         verifiedRegistrationEmail = session.registrationEmail.toLowerCase();
-        const emailInput = document.getElementById(
-          session.registrationProvider === "microsoft"
-            ? "register-microsoft-email"
-            : "register-google-email",
-        );
+        const emailInput = document.getElementById("register-microsoft-email");
         emailInput.value = session.registrationEmail;
       }
     })

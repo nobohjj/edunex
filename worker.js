@@ -686,7 +686,6 @@ export default {
         ![
           body.name,
           body.role,
-          body.googleEmail,
           body.microsoftEmail,
           body.password
         ].every((value) => typeof value === "string" && value.trim())
@@ -700,15 +699,14 @@ export default {
 
         await env.DB.prepare(`
           INSERT INTO users (
-            id, name, role, google_email, microsoft_email, password_hash, created_at
+            id, name, role, microsoft_email, password_hash, created_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?)
         `)
           .bind(
             id,
             body.name,
             body.role,
-            body.googleEmail,
             body.microsoftEmail,
             passwordHash,
             new Date().toISOString()
@@ -726,7 +724,7 @@ export default {
 
       if (
         !body ||
-        ![body.googleEmail, body.microsoftEmail, body.password]
+        ![body.microsoftEmail, body.password]
           .every((value) => typeof value === "string" && value.length > 0)
       ) {
         return json({ error: "Невалиден имейл или парола." }, 400);
@@ -735,14 +733,13 @@ export default {
       try {
         const passwordHash = await hashPassword(body.password);
         const user = await env.DB.prepare(`
-          SELECT id, name, role, google_email, microsoft_email
+          SELECT id, name, role, microsoft_email
           FROM users
-          WHERE google_email = ?
-            AND microsoft_email = ?
+          WHERE microsoft_email = ?
             AND password_hash = ?
           LIMIT 1
         `)
-          .bind(body.googleEmail, body.microsoftEmail, passwordHash)
+          .bind(body.microsoftEmail, passwordHash)
           .first();
 
         if (!user) {
@@ -756,10 +753,8 @@ export default {
             name: user.name,
             role: user.role,
             email: {
-              google: user.google_email,
               microsoft: user.microsoft_email
             },
-            googleEmail: user.google_email,
             microsoftEmail: user.microsoft_email
           }
         });
@@ -3075,4 +3070,3 @@ export default {
     return json({ error: "Няма такъв endpoint." }, 404);
   }
 };
-
