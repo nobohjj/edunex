@@ -497,10 +497,20 @@
               <label for="outlook-event-subject">Заглавие</label>
               <input id="outlook-event-subject" type="text" maxlength="255" required>
               <div class="m365-action-row">
-                <label>Начало <input class="outlook-event-time" id="outlook-event-start" type="datetime-local"
-                    lang="bg-BG" required></label>
-                <label>Край <input class="outlook-event-time" id="outlook-event-end" type="datetime-local" lang="bg-BG"
-                    required></label>
+                <label>Начало
+                  <span class="outlook-event-date-time">
+                    <input id="outlook-event-start" type="date" required>
+                    <select class="outlook-event-time" id="outlook-event-start-time" aria-label="Начален час"
+                      required></select>
+                  </span>
+                </label>
+                <label>Край
+                  <span class="outlook-event-date-time">
+                    <input id="outlook-event-end" type="date" required>
+                    <select class="outlook-event-time" id="outlook-event-end-time" aria-label="Краен час"
+                      required></select>
+                  </span>
+                </label>
               </div>
               <label for="outlook-event-location">Място</label>
               <input id="outlook-event-location" type="text" maxlength="255">

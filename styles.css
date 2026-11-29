@@ -1133,17 +1133,16 @@ footer {
   font-weight: 600;
 }
 
-input[type="datetime-local"]::-webkit-datetime-edit-ampm-field,
-input[type="datetime-local"]::-webkit-datetime-edit-meridiem-field,
-.outlook-event-time::-webkit-datetime-edit-ampm-field,
-.outlook-event-time::-webkit-datetime-edit-meridiem-field {
-  display: none !important;
-  width: 0 !important;
-  min-width: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  opacity: 0 !important;
-  visibility: hidden !important;
+.outlook-event-date-time {
+  display: grid;
+  grid-template-columns: minmax(145px, 1fr) minmax(110px, 0.58fr);
+  gap: 8px;
+}
+
+.outlook-event-date-time input,
+.outlook-event-date-time select {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .m365-panel {
