@@ -3836,3 +3836,8 @@ body.dashboard-page .settings-card #microsoft-connect-controls p {
     max-width: 90%;
   }
 }
+/* Проблем с бутоните */
+.btn-primary {
+  background: linear-gradient(135deg, #1b73ff, #0c5fe9) !important;
+  color: #ffffff !important;
+}
