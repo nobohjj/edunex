@@ -1238,7 +1238,14 @@ function getLocalDateTimeValue(date) {
 }
 
 function populateOutlookEventTimeSelects() {
-  ["outlook-event-start-time", "outlook-event-end-time"].forEach((id) => {
+  [
+    "outlook-event-start-time",
+    "outlook-event-end-time",
+    "outlook-events-start-time",
+    "outlook-events-end-time",
+    "outlook-schedule-start-time",
+    "outlook-schedule-end-time",
+  ].forEach((id) => {
     const select = document.getElementById(id);
     if (!select) return;
     for (let hour = 0; hour < 24; hour += 1) {
@@ -1269,14 +1276,14 @@ function getOutlookEventDateTime(dateId, timeId) {
 }
 
 function getOutlookCalendarRange() {
-  const start = document.getElementById("outlook-events-start").value;
-  const end = document.getElementById("outlook-events-end").value;
-  if (!start || !end || new Date(end) <= new Date(start)) {
+  const start = getOutlookEventDateTime("outlook-events-start", "outlook-events-start-time");
+  const end = getOutlookEventDateTime("outlook-events-end", "outlook-events-end-time");
+  if (!start || !end || end <= start) {
     throw new Error("Избери валиден начален и краен час.");
   }
   return {
-    startDateTime: new Date(start).toISOString(),
-    endDateTime: new Date(end).toISOString(),
+    startDateTime: start.toISOString(),
+    endDateTime: end.toISOString(),
   };
 }
 
@@ -1534,15 +1541,15 @@ function setDefaultOutlookDateRanges() {
   rangeStart.setHours(0, 0, 0, 0);
   const rangeEnd = new Date(rangeStart);
   rangeEnd.setDate(rangeEnd.getDate() + 7);
-  document.getElementById("outlook-events-start").value = getLocalDateTimeValue(rangeStart);
-  document.getElementById("outlook-events-end").value = getLocalDateTimeValue(rangeEnd);
+  setOutlookEventDateTime("outlook-events-start", "outlook-events-start-time", rangeStart);
+  setOutlookEventDateTime("outlook-events-end", "outlook-events-end-time", rangeEnd);
   const eventStart = new Date(now);
   eventStart.setMinutes(Math.ceil(eventStart.getMinutes() / 30) * 30, 0, 0);
   const eventEnd = new Date(eventStart.getTime() + 60 * 60 * 1000);
   setOutlookEventDateTime("outlook-event-start", "outlook-event-start-time", eventStart);
   setOutlookEventDateTime("outlook-event-end", "outlook-event-end-time", eventEnd);
-  document.getElementById("outlook-schedule-start").value = getLocalDateTimeValue(rangeStart);
-  document.getElementById("outlook-schedule-end").value = getLocalDateTimeValue(rangeEnd);
+  setOutlookEventDateTime("outlook-schedule-start", "outlook-schedule-start-time", rangeStart);
+  setOutlookEventDateTime("outlook-schedule-end", "outlook-schedule-end-time", rangeEnd);
 }
 
 async function loadOutlookCalendarData() {
@@ -1781,8 +1788,13 @@ document.getElementById("outlook-schedule-form")?.addEventListener("submit", (ev
       .value.split(",")
       .map((email) => email.trim())
       .filter(Boolean);
-    const startDateTime = new Date(document.getElementById("outlook-schedule-start").value).toISOString();
-    const endDateTime = new Date(document.getElementById("outlook-schedule-end").value).toISOString();
+    const start = getOutlookEventDateTime("outlook-schedule-start", "outlook-schedule-start-time");
+    const end = getOutlookEventDateTime("outlook-schedule-end", "outlook-schedule-end-time");
+    if (!start || !end || end <= start) {
+      throw new Error("Избери валиден начален и краен час.");
+    }
+    const startDateTime = start.toISOString();
+    const endDateTime = end.toISOString();
     const result = await requestMicrosoftFeature("/api/microsoft/calendar/schedule", {
       method: "POST",
       body: { schedules, startDateTime, endDateTime },
