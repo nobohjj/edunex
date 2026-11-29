@@ -471,18 +471,10 @@
           <div class="m365-panel">
             <h4>Събития</h4>
             <div class="m365-action-row">
-              <label>От
-                <span class="outlook-date-time-row">
-                  <input id="outlook-events-start" type="date" required>
-                  <select class="outlook-time-select" id="outlook-events-start-time" aria-label="Начален час"></select>
-                </span>
-              </label>
-              <label>До
-                <span class="outlook-date-time-row">
-                  <input id="outlook-events-end" type="date" required>
-                  <select class="outlook-time-select" id="outlook-events-end-time" aria-label="Краен час"></select>
-                </span>
-              </label>
+              <label>От <input class="outlook-event-time" id="outlook-events-start" type="datetime-local"
+                  lang="bg-BG"></label>
+              <label>До <input class="outlook-event-time" id="outlook-events-end" type="datetime-local"
+                  lang="bg-BG"></label>
               <button class="btn btn-secondary" id="outlook-list-events" type="button">Зареди събития</button>
             </div>
             <div class="m365-action-row">
@@ -505,18 +497,10 @@
               <label for="outlook-event-subject">Заглавие</label>
               <input id="outlook-event-subject" type="text" maxlength="255" required>
               <div class="m365-action-row">
-                <label>Начало
-                  <span class="outlook-date-time-row">
-                    <input id="outlook-event-start" type="date" required>
-                    <select class="outlook-time-select" id="outlook-event-start-time" aria-label="Начален час"></select>
-                  </span>
-                </label>
-                <label>Край
-                  <span class="outlook-date-time-row">
-                    <input id="outlook-event-end" type="date" required>
-                    <select class="outlook-time-select" id="outlook-event-end-time" aria-label="Краен час"></select>
-                  </span>
-                </label>
+                <label>Начало <input class="outlook-event-time" id="outlook-event-start" type="datetime-local"
+                    lang="bg-BG" required></label>
+                <label>Край <input class="outlook-event-time" id="outlook-event-end" type="datetime-local" lang="bg-BG"
+                    required></label>
               </div>
               <label for="outlook-event-location">Място</label>
               <input id="outlook-event-location" type="text" maxlength="255">
@@ -534,19 +518,10 @@
               <label for="outlook-schedule-emails">Имейли (разделени със запетая)</label>
               <input id="outlook-schedule-emails" type="text" placeholder="user@example.com" required>
               <div class="m365-action-row">
-                <label>От
-                  <span class="outlook-date-time-row">
-                    <input id="outlook-schedule-start" type="date" required>
-                    <select class="outlook-time-select" id="outlook-schedule-start-time"
-                      aria-label="Начален час"></select>
-                  </span>
-                </label>
-                <label>До
-                  <span class="outlook-date-time-row">
-                    <input id="outlook-schedule-end" type="date" required>
-                    <select class="outlook-time-select" id="outlook-schedule-end-time" aria-label="Краен час"></select>
-                  </span>
-                </label>
+                <label>От <input class="outlook-event-time" id="outlook-schedule-start" type="datetime-local"
+                    lang="bg-BG" required></label>
+                <label>До <input class="outlook-event-time" id="outlook-schedule-end" type="datetime-local" lang="bg-BG"
+                    required></label>
               </div>
               <button class="btn btn-secondary" type="submit">Провери заетост</button>
               <pre class="m365-pre" id="outlook-schedule-results" aria-live="polite">Резултатът ще се покаже тук.</pre>
