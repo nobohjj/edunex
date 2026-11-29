@@ -233,8 +233,12 @@ currentUserPromise.then((user) => {
   }
 });
 
+let homeMetricsRequestId = 0;
+
 async function refreshHomeMetrics() {
+  const requestId = ++homeMetricsRequestId;
   const setCount = (id, count) => {
+    if (requestId !== homeMetricsRequestId) return;
     const element = document.getElementById(id);
     if (element) element.textContent = String(count);
   };
@@ -349,6 +353,9 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
       selectedSection.hidden = false;
     }
 
+    if (sectionName === "home") {
+      refreshHomeMetrics().catch(() => { });
+    }
     if (sectionName === "documents") {
       document.getElementById("excel-list-workbooks")?.click();
     }
