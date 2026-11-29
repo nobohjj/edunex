@@ -3036,12 +3036,28 @@ export default {
       const userId = url.searchParams.get("userId")?.trim();
       if (!userId) return json({ error: "Липсва потребител." }, 400);
       try {
-        const tokenRecord = await env.DB.prepare(`
+        const user = await env.DB.prepare(`
+          SELECT microsoft_email
+          FROM users
+          WHERE id = ?
+          LIMIT 1
+        `).bind(userId).first();
+
+        let tokenRecord = await env.DB.prepare(`
           SELECT microsoft_email
           FROM microsoft_tokens
           WHERE user_id = ?
           LIMIT 1
         `).bind(userId).first();
+
+        if (!tokenRecord && user?.microsoft_email) {
+          tokenRecord = await env.DB.prepare(`
+            SELECT microsoft_email
+            FROM microsoft_tokens
+            WHERE lower(microsoft_email) = ?
+            LIMIT 1
+          `).bind(String(user.microsoft_email).trim().toLowerCase()).first();
+        }
         return json({
           connected: Boolean(tokenRecord),
           microsoftEmail: tokenRecord?.microsoft_email || "",
