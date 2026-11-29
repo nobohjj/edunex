@@ -111,13 +111,7 @@
 
       </div>
 
-      <p
-        class="todo-throttle-status"
-        id="microsoft-throttle-countdown"
-        role="status"
-        aria-live="polite"
-        hidden
-      ></p>
+      <p class="todo-throttle-status" id="microsoft-throttle-countdown" role="status" aria-live="polite" hidden></p>
 
       <section id="home-section" class="dashboard-section">
 
@@ -334,13 +328,8 @@
                 <form class="excel-form" id="excel-create-worksheet-form">
                   <label for="excel-new-worksheet-name">Създай работен лист</label>
                   <div class="excel-action-row">
-                    <input
-                      id="excel-new-worksheet-name"
-                      type="text"
-                      maxlength="31"
-                      placeholder="Име на работния лист"
-                      required
-                    >
+                    <input id="excel-new-worksheet-name" type="text" maxlength="31" placeholder="Име на работния лист"
+                      required>
                     <button class="btn btn-secondary" type="submit" disabled>
                       Създай лист
                     </button>
@@ -369,11 +358,7 @@
                 <label for="excel-write-address">Начална клетка</label>
                 <input id="excel-write-address" type="text" value="A1" placeholder="Например A1">
                 <label for="excel-write-values">Данни (колоните раздели с Tab, редовете с нов ред)</label>
-                <textarea
-                  id="excel-write-values"
-                  rows="6"
-                  placeholder="Име&#9;Оценка&#10;Алекс&#9;6"
-                ></textarea>
+                <textarea id="excel-write-values" rows="6" placeholder="Име&#9;Оценка&#10;Алекс&#9;6"></textarea>
                 <button class="btn btn-primary" id="excel-write-data" type="button" disabled>
                   Запиши данни
                 </button>
@@ -388,7 +373,8 @@
                     Изчисти
                   </button>
                 </div>
-                <p class="excel-help">Ще се изчисти съдържанието на избрания диапазон, без да се изтриват форматирането и клетките.</p>
+                <p class="excel-help">Ще се изчисти съдържанието на избрания диапазон, без да се изтриват форматирането
+                  и клетките.</p>
               </section>
 
               <section class="excel-panel" aria-labelledby="excel-search-heading">
@@ -430,14 +416,8 @@
               <form class="todo-create-form" id="create-microsoft-list-form">
                 <label for="microsoft-list-name">Нов Microsoft To Do списък</label>
                 <div class="todo-create-fields">
-                  <input
-                    id="microsoft-list-name"
-                    name="displayName"
-                    type="text"
-                    maxlength="255"
-                    placeholder="Например: Учебни задачи"
-                    required
-                  >
+                  <input id="microsoft-list-name" name="displayName" type="text" maxlength="255"
+                    placeholder="Например: Учебни задачи" required>
                   <button class="btn btn-primary" type="submit">
                     Създай списък
                   </button>
@@ -451,14 +431,8 @@
                 </select>
                 <label for="microsoft-task-title">Нова задача</label>
                 <div class="todo-create-fields">
-                  <input
-                    id="microsoft-task-title"
-                    name="title"
-                    type="text"
-                    maxlength="255"
-                    placeholder="Въведи задача"
-                    required
-                  >
+                  <input id="microsoft-task-title" name="title" type="text" maxlength="255" placeholder="Въведи задача"
+                    required>
                   <button class="btn btn-primary" type="submit">
                     Добави задача
                   </button>
@@ -505,9 +479,14 @@
               <input id="outlook-event-search" type="search" placeholder="Търси събитие">
               <button class="btn btn-secondary" id="outlook-search-events" type="button">Търси</button>
             </div>
-            <ul class="m365-results" id="outlook-calendar-groups"><li>Календарните групи не са заредени.</li></ul>
-            <ul class="m365-results" id="outlook-events-list"><li>Събитията не са заредени.</li></ul>
-            <p class="m365-status" id="outlook-calendar-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
+            <ul class="m365-results" id="outlook-calendar-groups">
+              <li>Календарните групи не са заредени.</li>
+            </ul>
+            <ul class="m365-results" id="outlook-events-list">
+              <li>Събитията не са заредени.</li>
+            </ul>
+            <p class="m365-status" id="outlook-calendar-status" role="status" aria-live="polite">Избери действие, за да
+              започнеш.</p>
             <div id="outlook-event-detail" class="m365-detail" hidden></div>
           </div>
           <div class="m365-results-grid">
@@ -516,8 +495,10 @@
               <label for="outlook-event-subject">Заглавие</label>
               <input id="outlook-event-subject" type="text" maxlength="255" required>
               <div class="m365-action-row">
-                <label>Начало <input id="outlook-event-start" type="datetime-local" required></label>
-                <label>Край <input id="outlook-event-end" type="datetime-local" required></label>
+                <label>Начало <input class="outlook-event-time" id="outlook-event-start" type="datetime-local"
+                    lang="bg-BG" required></label>
+                <label>Край <input class="outlook-event-time" id="outlook-event-end" type="datetime-local" lang="bg-BG"
+                    required></label>
               </div>
               <label for="outlook-event-location">Място</label>
               <input id="outlook-event-location" type="text" maxlength="255">
@@ -525,7 +506,8 @@
               <textarea id="outlook-event-body" rows="3"></textarea>
               <div class="m365-action-row">
                 <button class="btn btn-primary" id="outlook-save-event" type="submit">Създай събитие</button>
-                <button class="btn btn-secondary" id="outlook-cancel-event-edit" type="button" hidden>Откажи редакцията</button>
+                <button class="btn btn-secondary" id="outlook-cancel-event-edit" type="button" hidden>Откажи
+                  редакцията</button>
                 <button class="btn btn-secondary" id="outlook-delete-event" type="button" hidden>Изтрий събитие</button>
               </div>
             </form>
@@ -555,16 +537,20 @@
 
         <div class="workspace-card m365-card">
           <h3>Microsoft Outlook</h3>
-          <p class="m365-help">Преглеждайте поща, създавайте и изпращайте имейли, управлявайте чернови и прикачени файлове.</p>
+          <p class="m365-help">Преглеждайте поща, създавайте и изпращайте имейли, управлявайте чернови и прикачени
+            файлове.</p>
           <div class="m365-action-row">
             <button class="btn btn-primary" id="outlook-list-messages" type="button">Зареди входящи</button>
             <button class="btn btn-secondary" id="outlook-list-drafts" type="button">Чернови</button>
           </div>
-          <p class="m365-status" id="outlook-mail-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
+          <p class="m365-status" id="outlook-mail-status" role="status" aria-live="polite">Избери действие, за да
+            започнеш.</p>
           <div class="m365-results-grid">
             <section class="m365-panel">
               <h4>Имейли</h4>
-              <ul class="m365-results" id="outlook-messages-list"><li>Съобщенията не са заредени.</li></ul>
+              <ul class="m365-results" id="outlook-messages-list">
+                <li>Съобщенията не са заредени.</li>
+              </ul>
               <article class="m365-detail" id="outlook-message-detail" hidden></article>
             </section>
             <section class="m365-panel">
@@ -584,7 +570,8 @@
               <label for="outlook-draft-attachment-file">Прикачи файл към избрана чернова</label>
               <div class="m365-action-row">
                 <input id="outlook-draft-attachment-file" type="file">
-                <button class="btn btn-secondary" id="outlook-add-draft-attachment" type="button" disabled>Добави прикачен файл</button>
+                <button class="btn btn-secondary" id="outlook-add-draft-attachment" type="button" disabled>Добави
+                  прикачен файл</button>
               </div>
               <p id="outlook-selected-draft" class="m365-help">Първо избери чернова от списъка.</p>
             </section>

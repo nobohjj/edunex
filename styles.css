@@ -1133,6 +1133,10 @@ footer {
   font-weight: 600;
 }
 
+.outlook-event-time::-webkit-datetime-edit-ampm-field {
+  display: none;
+}
+
 .m365-panel {
   display: grid;
   align-content: start;
