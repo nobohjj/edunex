@@ -249,10 +249,10 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
       document.getElementById("excel-list-workbooks")?.click();
     }
     if (sectionName === "communication") {
-      loadOutlookMessages().catch(() => {});
+      loadOutlookMessages().catch(() => { });
     }
     if (sectionName === "calendar") {
-      loadOutlookCalendarData().catch(() => {});
+      loadOutlookCalendarData().catch(() => { });
     }
 
   });
@@ -1135,8 +1135,7 @@ document.getElementById("excel-search-data")?.addEventListener("click", (event) 
     }
 
     excel365Status.textContent =
-      `Намерени съвпадения: ${matches.length}${
-        result.truncated ? " (показани са първите 100)" : ""
+      `Намерени съвпадения: ${matches.length}${result.truncated ? " (показани са първите 100)" : ""
       }.`;
   });
 });
@@ -1223,7 +1222,14 @@ function formatMicrosoftDate(value) {
   const date = new Date(getMicrosoftDateTime(value));
   return Number.isNaN(date.getTime())
     ? String(value)
-    : date.toLocaleString("bg-BG");
+    : date.toLocaleString("bg-BG", {
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
 }
 
 function getLocalDateTimeValue(date) {
@@ -1281,9 +1287,9 @@ function renderOutlookMessages(messages, drafts) {
     const sender = document.createElement("span");
     sender.textContent = drafts
       ? (message.toRecipients || [])
-          .map((recipient) => recipient.emailAddress?.address)
-          .filter(Boolean)
-          .join(", ") || "Чернова"
+        .map((recipient) => recipient.emailAddress?.address)
+        .filter(Boolean)
+        .join(", ") || "Чернова"
       : message.from?.emailAddress?.address || "Неизвестен подател";
     const date = document.createElement("small");
     date.textContent = formatMicrosoftDate(
