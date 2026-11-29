@@ -2805,6 +2805,194 @@ export default {
       }
     }
 
+    if (request.method === "GET" && url.pathname === "/api/microsoft/onedrive/items") {
+      const userId = url.searchParams.get("userId")?.trim();
+      const itemId = url.searchParams.get("itemId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      try {
+        const path = itemId
+          ? `/me/drive/items/${encodeURIComponent(itemId)}/children?$select=id,name,webUrl,size,lastModifiedDateTime,file,folder&$top=100`
+          : "/me/drive/root/children?$select=id,name,webUrl,size,lastModifiedDateTime,file,folder&$top=100";
+        const result = await requestMicrosoftGraphApi(userId, path);
+        return json({ items: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на OneDrive папката.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/onedrive/recent") {
+      const userId = url.searchParams.get("userId")?.trim();
+      if (!userId) return json({ error: "Липсва потребител." }, 400);
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          "/me/drive/recent?$select=id,name,webUrl,size,lastModifiedDateTime,file,folder&$top=50"
+        );
+        return json({ items: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно зареждане на последните OneDrive файлове.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/onedrive/search") {
+      const userId = url.searchParams.get("userId")?.trim();
+      const query = url.searchParams.get("q")?.trim();
+      if (!userId || !query) return json({ error: "Липсва потребител или текст за търсене." }, 400);
+      try {
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/drive/root/search(q='${encodeURIComponent(query)}')?$select=id,name,webUrl,size,lastModifiedDateTime,file,folder&$top=100`
+        );
+        return json({ items: result?.value || [] });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно търсене във OneDrive.");
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/microsoft/onedrive/folders") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const parentItemId = typeof body?.parentItemId === "string" ? body.parentItemId.trim() : "";
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      if (!userId || !name) return json({ error: "Липсват потребител или име на папката." }, 400);
+      try {
+        const path = parentItemId && parentItemId !== "root"
+          ? `/me/drive/items/${encodeURIComponent(parentItemId)}/children`
+          : "/me/drive/root/children";
+        const result = await requestMicrosoftGraphApi(userId, path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "rename" }),
+        });
+        return json({ item: result }, 201);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно създаване на папката.");
+      }
+    }
+
+    if (request.method === "PUT" && url.pathname === "/api/microsoft/onedrive/files/text") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const parentItemId = typeof body?.parentItemId === "string" ? body.parentItemId.trim() : "";
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const content = typeof body?.content === "string" ? body.content : "";
+      if (!userId || !name) return json({ error: "Липсват потребител или име на файла." }, 400);
+      if (new TextEncoder().encode(content).length > 4 * 1024 * 1024) {
+        return json({ error: "Файлът може да бъде до 4 MB." }, 400);
+      }
+      try {
+        const parentPath = parentItemId && parentItemId !== "root"
+          ? `/me/drive/items/${encodeURIComponent(parentItemId)}:/`
+          : "/me/drive/root:/";
+        const path = `${parentPath}${encodeURIComponent(name)}:/content`;
+        const result = await requestMicrosoftGraphApi(userId, path, {
+          method: "PUT",
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+          body: content,
+        });
+        return json({ item: result }, 201);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно създаване на текстовия файл.");
+      }
+    }
+
+    if (request.method === "PUT" && url.pathname === "/api/microsoft/onedrive/upload") {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const parentItemId = typeof body?.parentItemId === "string" ? body.parentItemId.trim() : "";
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const contentBytes = typeof body?.contentBytes === "string" ? body.contentBytes : "";
+      if (!userId || !name || !contentBytes) return json({ error: "Липсват потребител, име или съдържание на файла." }, 400);
+      try {
+        const rawBytes = Uint8Array.from(atob(contentBytes), (character) => character.charCodeAt(0));
+        if (rawBytes.length > 4 * 1024 * 1024) return json({ error: "Файлът може да бъде до 4 MB." }, 400);
+        const parentPath = parentItemId && parentItemId !== "root"
+          ? `/me/drive/items/${encodeURIComponent(parentItemId)}:/`
+          : "/me/drive/root:/";
+        const path = `${parentPath}${encodeURIComponent(name)}:/content`;
+        const result = await requestMicrosoftGraphApi(userId, path, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: rawBytes,
+        });
+        return json({ item: result }, 201);
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно качване на файла.");
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/microsoft/onedrive/download") {
+      const userId = url.searchParams.get("userId")?.trim();
+      const itemId = url.searchParams.get("itemId")?.trim();
+      if (!userId || !itemId) return json({ error: "Липсват потребител или елемент." }, 400);
+      try {
+        const tokenRecord = await env.DB.prepare(`
+          SELECT access_token, refresh_token, expires_at
+          FROM microsoft_tokens
+          WHERE user_id = ?
+          LIMIT 1
+        `).bind(userId).first();
+        if (!tokenRecord) return json({ error: "Няма свързан Microsoft акаунт." }, 404);
+        const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+        const response = await fetchMicrosoftGraph(
+          userId,
+          `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(itemId)}/content`,
+          {},
+          accessToken
+        );
+        if (!response.ok) {
+          const text = await response.text();
+          let result = null;
+          try { result = text ? JSON.parse(text) : null; } catch { }
+          return microsoftApiErrorResponse(
+            new Error(result?.error?.message || "Неуспешно изтегляне на файла."),
+            "Неуспешно изтегляне на файла."
+          );
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+        }
+        return json({
+          contentBytes: btoa(binary),
+          contentType: response.headers.get("content-type") || "application/octet-stream"
+        });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешно изтегляне на файла.");
+      }
+    }
+
+    if (
+      (request.method === "PATCH" || request.method === "DELETE") &&
+      url.pathname === "/api/microsoft/onedrive/item"
+    ) {
+      const body = await readBody();
+      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+      const itemId = typeof body?.itemId === "string" ? body.itemId.trim() : "";
+      if (!userId || !itemId) return json({ error: "Липсват потребител или елемент." }, 400);
+      try {
+        if (request.method === "DELETE") {
+          await requestMicrosoftGraphApi(userId, `/me/drive/items/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+          return json({ success: true });
+        }
+        const name = typeof body?.name === "string" ? body.name.trim() : "";
+        if (!name) return json({ error: "Липсва ново име." }, 400);
+        const result = await requestMicrosoftGraphApi(
+          userId,
+          `/me/drive/items/${encodeURIComponent(itemId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+          }
+        );
+        return json({ item: result });
+      } catch (error) {
+        return microsoftApiErrorResponse(error, "Неуспешна промяна на OneDrive елемента.");
+      }
+    }
+
     if (request.method === "GET" && url.pathname === "/test-todo") {
       return json({ todoEndpointLoaded: true });
     }

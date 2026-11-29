@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EduNex | Dashboard</title>
   <meta name="description" content="Работно пространство на EduNex">
-  <link rel="stylesheet" href="styles.css?v=20261129-1330">
+  <link rel="stylesheet" href="styles.css?v=20261129-1400">
 </head>
 
 <body class="dashboard-page">
@@ -669,6 +669,65 @@
           </div>
         </div>
 
+        <div class="workspace-card m365-card" id="onedrive-card">
+          <h3>Microsoft OneDrive</h3>
+          <p class="m365-help">Управлявайте файлове и папки в свързания Microsoft OneDrive.</p>
+
+          <div class="m365-action-row">
+            <button class="btn btn-primary" id="onedrive-list-root" type="button">Прегледай OneDrive</button>
+            <button class="btn btn-secondary" id="onedrive-list-recent" type="button">Последни файлове</button>
+            <button class="btn btn-secondary" id="onedrive-go-up" type="button" disabled>Нагоре</button>
+          </div>
+
+          <p class="m365-status" id="onedrive-status" role="status" aria-live="polite">Избери действие, за да започнеш.
+          </p>
+
+          <div class="m365-results-grid">
+            <section class="m365-panel">
+              <h4>Файлове и папки</h4>
+              <label for="onedrive-search-query">Търси във OneDrive</label>
+              <div class="m365-action-row">
+                <input id="onedrive-search-query" type="search" placeholder="Име или текст">
+                <button class="btn btn-secondary" id="onedrive-search" type="button">Търси</button>
+              </div>
+              <ul class="m365-results" id="onedrive-items-list">
+                <li>Елементите не са заредени.</li>
+              </ul>
+            </section>
+
+            <section class="m365-panel">
+              <h4>Детайли и действия</h4>
+              <article class="m365-detail" id="onedrive-item-detail" hidden></article>
+
+              <label for="onedrive-upload-file">Качи файл</label>
+              <input id="onedrive-upload-file" type="file">
+              <button class="btn btn-primary" id="onedrive-upload" type="button">Качи</button>
+
+              <label for="onedrive-folder-name">Нова папка</label>
+              <div class="m365-action-row">
+                <input id="onedrive-folder-name" type="text" maxlength="255" placeholder="Име на папката">
+                <button class="btn btn-secondary" id="onedrive-create-folder" type="button">Създай папка</button>
+              </div>
+
+              <label for="onedrive-text-name">Нов текстов файл</label>
+              <input id="onedrive-text-name" type="text" maxlength="255" placeholder="Например: бележки.txt">
+              <textarea id="onedrive-text-content" rows="5" placeholder="Съдържание на файла"></textarea>
+              <button class="btn btn-secondary" id="onedrive-create-text-file" type="button">Създай файл</button>
+
+              <label for="onedrive-new-name">Преименуване</label>
+              <div class="m365-action-row">
+                <input id="onedrive-new-name" type="text" maxlength="255" placeholder="Ново име">
+                <button class="btn btn-secondary" id="onedrive-rename" type="button" disabled>Преименувай</button>
+              </div>
+
+              <div class="m365-action-row">
+                <button class="btn btn-primary" id="onedrive-download" type="button" disabled>Изтегли</button>
+                <button class="btn btn-secondary" id="onedrive-delete" type="button" disabled>Изтрий</button>
+              </div>
+            </section>
+          </div>
+        </div>
+
         <div class="workspace-cards">
 
           <div class="workspace-card">
@@ -744,7 +803,7 @@
 
   </div>
 
-  <script src="dashboard.js?v=20261129-1330"></script>
+  <script src="dashboard.js?v=20261129-1400"></script>
 
 </body>
 

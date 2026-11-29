@@ -36,6 +36,10 @@ const outlookEventDetail = document.getElementById("outlook-event-detail");
 const outlookCalendarGroups = document.getElementById("outlook-calendar-groups");
 let selectedOutlookDraftId = "";
 let selectedCalendarEventId = "";
+let onedriveCurrentFolderId = "root";
+let onedriveFolderHistory = [];
+let selectedOnedriveItem = null;
+const onedriveItemsById = new Map();
 let selectedCalendarEventCalendarId = "";
 const teamsStatus = document.getElementById("teams-status");
 const teamsTeamSelect = document.getElementById("teams-team-select");
@@ -262,6 +266,9 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
     }
     if (sectionName === "calendar") {
       loadOutlookCalendarData().catch(() => { });
+    }
+    if (sectionName === "files") {
+      loadOnedriveFolder("root", "OneDrive").catch(() => { });
     }
 
   });
@@ -2055,6 +2062,242 @@ document.getElementById("teams-create-meeting")?.addEventListener("click", (even
     }
     detail.hidden = false;
     teamsStatus.textContent = "Teams срещата е създадена.";
+  }));
+
+const onedriveStatus = document.getElementById("onedrive-status");
+const onedriveItemsList = document.getElementById("onedrive-items-list");
+const onedriveItemDetail = document.getElementById("onedrive-item-detail");
+
+function formatOnedriveSize(size) {
+  const bytes = Number(size);
+  if (!Number.isFinite(bytes) || bytes < 0) return "Неизвестен размер";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function renderOnedriveDetail(item) {
+  selectedOnedriveItem = item;
+  onedriveItemDetail.replaceChildren();
+  onedriveItemDetail.hidden = false;
+
+  const heading = document.createElement("h4");
+  heading.textContent = item.name || "Елемент без име";
+
+  const type = item.folder
+    ? "Папка"
+    : item.file?.mimeType || "Файл";
+  const details = document.createElement("p");
+  details.textContent = `${type} · ${formatOnedriveSize(item.size)} · ${formatMicrosoftDate(item.lastModifiedDateTime)}`;
+  onedriveItemDetail.append(heading, details);
+
+  document.getElementById("onedrive-download").disabled = !item.file;
+  document.getElementById("onedrive-delete").disabled = false;
+  document.getElementById("onedrive-rename").disabled = false;
+  document.getElementById("onedrive-new-name").value = item.name || "";
+}
+
+function renderOnedriveItems(items) {
+  onedriveItemsList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "Няма намерени елементи.";
+    onedriveItemsList.appendChild(empty);
+    return;
+  }
+
+  items.forEach((item) => {
+    onedriveItemsById.set(item.id, item);
+    const row = document.createElement("li");
+    const name = document.createElement("div");
+    name.textContent = `${item.folder ? "Папка:" : "Файл:"} ${item.name || "Елемент без име"}`;
+    const meta = document.createElement("small");
+    meta.textContent = item.folder
+      ? "Папка"
+      : `${formatOnedriveSize(item.size)} · ${formatMicrosoftDate(item.lastModifiedDateTime)}`;
+
+    const actions = document.createElement("div");
+    actions.className = "m365-action-row";
+    actions.append(createMicrosoftButton("Избери", "onedrive-select", { id: item.id, value: item.name || "" }));
+
+    if (item.folder) {
+      actions.append(createMicrosoftButton("Отвори", "onedrive-open-folder", { id: item.id, value: item.name || "" }));
+    } else if (item.webUrl) {
+      const openLink = document.createElement("a");
+      openLink.className = "btn btn-secondary";
+      openLink.href = item.webUrl;
+      openLink.target = "_blank";
+      openLink.rel = "noopener noreferrer";
+      openLink.textContent = "Отвори";
+      actions.appendChild(openLink);
+    }
+
+    row.append(name, meta, actions);
+    onedriveItemsList.appendChild(row);
+  });
+}
+
+async function loadOnedriveFolder(folderId = "root", folderName = "OneDrive") {
+  await runMicrosoftFeature(onedriveStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/onedrive/items", {
+      query: folderId === "root" ? {} : { itemId: folderId },
+    });
+    onedriveCurrentFolderId = folderId;
+    if (folderId !== "root") {
+      const alreadyInHistory = onedriveFolderHistory.at(-1)?.id === folderId;
+      if (!alreadyInHistory) onedriveFolderHistory.push({ id: folderId, name: folderName });
+    }
+    document.getElementById("onedrive-go-up").disabled = onedriveFolderHistory.length === 0;
+    renderOnedriveItems(result.items || []);
+    onedriveStatus.textContent = `${folderName}: ${(result.items || []).length} елемента.`;
+  });
+}
+
+async function loadRecentOnedriveFiles() {
+  await runMicrosoftFeature(onedriveStatus, null, async () => {
+    const result = await requestMicrosoftFeature("/api/microsoft/onedrive/recent");
+    renderOnedriveItems(result.items || []);
+    onedriveStatus.textContent = `Последни файлове: ${(result.items || []).length}.`;
+  });
+}
+
+onedriveItemsList?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+
+  if (button.dataset.action === "onedrive-open-folder") {
+    loadOnedriveFolder(button.dataset.id, button.dataset.value).catch(() => { });
+  }
+
+  if (button.dataset.action === "onedrive-select") {
+    const itemId = button.dataset.id;
+    const item = onedriveItemsById.get(itemId);
+    if (item) renderOnedriveDetail(item);
+  }
+});
+
+document.getElementById("onedrive-list-root")?.addEventListener("click", () => {
+  onedriveFolderHistory = [];
+  document.getElementById("onedrive-go-up").disabled = true;
+  loadOnedriveFolder("root", "OneDrive").catch(() => { });
+});
+
+document.getElementById("onedrive-list-recent")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, loadRecentOnedriveFiles));
+
+document.getElementById("onedrive-go-up")?.addEventListener("click", () => {
+  onedriveFolderHistory.pop();
+  const parent = onedriveFolderHistory.at(-1);
+  loadOnedriveFolder(parent?.id || "root", parent?.name || "OneDrive").catch(() => { });
+});
+
+document.getElementById("onedrive-search")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    const query = document.getElementById("onedrive-search-query").value.trim();
+    if (!query) throw new Error("Въведи текст за търсене във OneDrive.");
+    const result = await requestMicrosoftFeature("/api/microsoft/onedrive/search", {
+      query: { q: query },
+    });
+    renderOnedriveItems(result.items || []);
+    onedriveStatus.textContent = `Намерени елементи: ${(result.items || []).length}.`;
+  }));
+
+document.getElementById("onedrive-create-folder")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    const name = document.getElementById("onedrive-folder-name").value.trim();
+    if (!name) throw new Error("Въведи име на папката.");
+    await requestMicrosoftFeature("/api/microsoft/onedrive/folders", {
+      method: "POST",
+      body: { parentItemId: onedriveCurrentFolderId, name },
+    });
+    document.getElementById("onedrive-folder-name").value = "";
+    await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
+    onedriveStatus.textContent = `Папката „${name}“ е създадена.`;
+  }));
+
+document.getElementById("onedrive-create-text-file")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    const name = document.getElementById("onedrive-text-name").value.trim();
+    const content = document.getElementById("onedrive-text-content").value;
+    if (!name) throw new Error("Въведи име на файла.");
+    await requestMicrosoftFeature("/api/microsoft/onedrive/files/text", {
+      method: "PUT",
+      body: { parentItemId: onedriveCurrentFolderId, name, content },
+    });
+    document.getElementById("onedrive-text-name").value = "";
+    document.getElementById("onedrive-text-content").value = "";
+    await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
+    onedriveStatus.textContent = `Файлът „${name}“ е създаден.`;
+  }));
+
+document.getElementById("onedrive-upload")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    const file = document.getElementById("onedrive-upload-file").files[0];
+    if (!file) throw new Error("Избери файл за качване.");
+    if (file.size > 4 * 1024 * 1024) throw new Error("Първоначалната версия поддържа качване до 4 MB.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    await requestMicrosoftFeature("/api/microsoft/onedrive/upload", {
+      method: "PUT",
+      body: { parentItemId: onedriveCurrentFolderId, name: file.name, contentBytes: btoa(binary) },
+    });
+    document.getElementById("onedrive-upload-file").value = "";
+    await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
+    onedriveStatus.textContent = `Файлът „${file.name}“ е качен.`;
+  }));
+
+document.getElementById("onedrive-rename")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    if (!selectedOnedriveItem) throw new Error("Избери елемент за преименуване.");
+    const name = document.getElementById("onedrive-new-name").value.trim();
+    if (!name) throw new Error("Въведи ново име.");
+    await requestMicrosoftFeature("/api/microsoft/onedrive/item", {
+      method: "PATCH",
+      body: { itemId: selectedOnedriveItem.id, name },
+    });
+    await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
+    onedriveStatus.textContent = `Елементът е преименуван на „${name}“.`;
+  }));
+
+document.getElementById("onedrive-download")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    if (!selectedOnedriveItem?.file) throw new Error("Избери файл за изтегляне.");
+    const result = await requestMicrosoftFeature("/api/microsoft/onedrive/download", {
+      query: { itemId: selectedOnedriveItem.id },
+    });
+    const binary = atob(result.contentBytes);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const blob = new Blob([bytes], { type: result.contentType || "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = selectedOnedriveItem.name || "onedrive-file";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    onedriveStatus.textContent = `Изтегляне на „${selectedOnedriveItem.name || "файл"}“.`;
+  }));
+
+document.getElementById("onedrive-delete")?.addEventListener("click", (event) =>
+  runMicrosoftFeature(onedriveStatus, event.currentTarget, async () => {
+    if (!selectedOnedriveItem) throw new Error("Избери елемент за изтриване.");
+    if (!window.confirm(`Изтрий „${selectedOnedriveItem.name || "избрания елемент"}“ от OneDrive?`)) return;
+    await requestMicrosoftFeature("/api/microsoft/onedrive/item", {
+      method: "DELETE",
+      body: { itemId: selectedOnedriveItem.id },
+    });
+    selectedOnedriveItem = null;
+    onedriveItemDetail.hidden = true;
+    document.getElementById("onedrive-download").disabled = true;
+    document.getElementById("onedrive-delete").disabled = true;
+    document.getElementById("onedrive-rename").disabled = true;
+    await loadOnedriveFolder(onedriveCurrentFolderId, "Папка");
+    onedriveStatus.textContent = "Елементът е изтрит от OneDrive.";
   }));
 
 setDefaultOutlookDateRanges();
