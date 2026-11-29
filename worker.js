@@ -396,6 +396,21 @@ export default {
         return json({ error: error.message }, 404);
       }
       if (Number.isInteger(error?.graphStatus)) {
+        const graphMessage = String(error.message || "");
+        if (
+          error.graphStatus === 401 &&
+          (/valid license/i.test(graphMessage) || /license/i.test(graphMessage))
+        ) {
+          return json(
+            {
+              error: "Microsoft Teams не е достъпен за този акаунт. Нужен е валиден Microsoft 365/Teams лиценз в същата организация.",
+              graphStatus: error.graphStatus,
+              graphCode: error.graphCode || "LicenseRequired",
+              ...(error.requestId ? { requestId: error.requestId } : {})
+            },
+            403
+          );
+        }
         const status = error.graphStatus === 429 ? 503 : error.graphStatus;
         return json(
           {

@@ -1205,7 +1205,7 @@ async function runMicrosoftFeature(statusElement, button, action) {
   } catch (error) {
     if (!error.silent && statusElement) {
       statusElement.textContent = error.message;
-      if (error.code === "MICROSOFT_REAUTH_REQUIRED" || error.httpStatus === 401) {
+      if (error.code === "MICROSOFT_REAUTH_REQUIRED") {
         const reconnect = document.createElement("button");
         reconnect.type = "button";
         reconnect.className = "btn btn-secondary";
