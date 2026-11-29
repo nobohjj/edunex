@@ -1187,7 +1187,10 @@ async function requestMicrosoftFeature(endpoint, { method = "GET", query, body }
       result.graphStatus ? `HTTP ${result.graphStatus}` : "",
       result.requestId ? `Request ID: ${result.requestId}` : "",
     ].filter(Boolean);
-    throw new Error(detail.length ? `${message} (${detail.join(", ")})` : message);
+    const error = new Error(detail.length ? `${message} (${detail.join(", ")})` : message);
+    error.code = result.code || "";
+    error.httpStatus = response.status;
+    throw error;
   }
 
   return result;
@@ -1200,7 +1203,19 @@ async function runMicrosoftFeature(statusElement, button, action) {
   try {
     await action();
   } catch (error) {
-    if (!error.silent && statusElement) statusElement.textContent = error.message;
+    if (!error.silent && statusElement) {
+      statusElement.textContent = error.message;
+      if (error.code === "MICROSOFT_REAUTH_REQUIRED" || error.httpStatus === 401) {
+        const reconnect = document.createElement("button");
+        reconnect.type = "button";
+        reconnect.className = "btn btn-secondary";
+        reconnect.textContent = "Свържи Microsoft акаунта отново";
+        reconnect.addEventListener("click", () => {
+          connectMicrosoftBtn?.click();
+        }, { once: true });
+        statusElement.append(document.createTextNode(" "), reconnect);
+      }
+    }
   } finally {
     if (button) button.disabled = wasDisabled;
   }
