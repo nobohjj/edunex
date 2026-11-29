@@ -1545,6 +1545,21 @@ document.getElementById("excel-write-data")?.addEventListener("click", (event) =
   });
 });
 
+// Клавишът Tab в полето за данни. По подразбиране Tab мести фокуса към следващото поле на страницата и не пише
+// нищо в текста, затова колоните не можеха да се разделят. Тук го прихващаме и вмъкваме истински Tab знак.
+document.getElementById("excel-write-values")?.addEventListener("keydown", (event) => {
+  // Реагираме само на чист Tab. Shift+Tab (назад), Ctrl/Alt/Meta+Tab се оставят на браузъра, така че
+  // потребителят пак може да излезе от полето с клавиатура.
+  if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+    return;
+  }
+  // Спираме стандартното преместване на фокуса.
+  event.preventDefault();
+  const field = event.currentTarget;
+  // Заместваме избрания текст (или вмъкваме на мястото на курсора) с Tab знака.
+  field.setRangeText("\t", field.selectionStart, field.selectionEnd, "end");
+});
+
 // Бутон "Изчисти"
 document.getElementById("excel-clear-data")?.addEventListener("click", (event) => {
   runExcelAction(event.currentTarget, async () => {
