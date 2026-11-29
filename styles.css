@@ -1134,8 +1134,16 @@ footer {
 }
 
 input[type="datetime-local"]::-webkit-datetime-edit-ampm-field,
-.outlook-event-time::-webkit-datetime-edit-ampm-field {
-  display: none;
+input[type="datetime-local"]::-webkit-datetime-edit-meridiem-field,
+.outlook-event-time::-webkit-datetime-edit-ampm-field,
+.outlook-event-time::-webkit-datetime-edit-meridiem-field {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
 }
 
 .m365-panel {
