@@ -233,6 +233,70 @@ currentUserPromise.then((user) => {
   }
 });
 
+async function refreshHomeMetrics() {
+  const setCount = (id, count) => {
+    const element = document.getElementById(id);
+    if (element) element.textContent = String(count);
+  };
+
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    ["home-documents-count", "home-tasks-count", "home-events-count", "home-messages-count"]
+      .forEach((id) => setCount(id, "—"));
+    return;
+  }
+
+  const userId = encodeURIComponent(currentUser.id);
+
+  Promise.allSettled([
+    fetch(`${apiBase}/api/microsoft/excel/files?userId=${userId}`).then((response) => response.json()),
+    fetch(`${apiBase}/api/microsoft/todo/lists?userId=${userId}`).then((response) => response.json()),
+    fetch(`${apiBase}/api/microsoft/calendar/events?${new URLSearchParams({
+      userId: currentUser.id,
+      startDateTime: new Date().toISOString(),
+      endDateTime: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    })}`).then((response) => response.json()),
+    fetch(`${apiBase}/api/microsoft/outlook/messages?userId=${userId}`).then((response) => response.json()),
+  ]).then(async ([documentsResult, listsResult, eventsResult, messagesResult]) => {
+    if (documentsResult.status === "fulfilled") {
+      setCount("home-documents-count", (documentsResult.value.files || []).length);
+    } else {
+      setCount("home-documents-count", "—");
+    }
+
+    if (listsResult.status === "fulfilled" && Array.isArray(listsResult.value.lists)) {
+      const taskResults = await Promise.allSettled(
+        listsResult.value.lists.map((list) =>
+          fetch(`${apiBase}/api/microsoft/todo/tasks?userId=${userId}&listId=${encodeURIComponent(list.id)}`)
+            .then((response) => response.json())
+        ),
+      );
+      const incompleteTasks = taskResults.reduce((total, result) =>
+        result.status === "fulfilled"
+          ? total + (result.value.tasks || []).filter((task) => task.status !== "completed").length
+          : total,
+        0);
+      setCount("home-tasks-count", incompleteTasks);
+    } else {
+      setCount("home-tasks-count", "—");
+    }
+
+    setCount(
+      "home-events-count",
+      eventsResult.status === "fulfilled" ? (eventsResult.value.events || []).length : "—",
+    );
+
+    setCount(
+      "home-messages-count",
+      messagesResult.status === "fulfilled"
+        ? (messagesResult.value.messages || []).filter((message) => message.isRead === false).length
+        : "—",
+    );
+  });
+}
+
+refreshHomeMetrics();
+
 function refreshTasks() {
   loadTasks().catch((error) => {
     if (error.silent) return;

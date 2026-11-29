@@ -825,6 +825,25 @@ footer {
   text-transform: uppercase;
 }
 
+.home-metrics-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.home-metric-card {
+  min-width: 0;
+}
+
+.home-metric-card h2 {
+  margin: 8px 0 4px;
+  font-size: 2rem;
+}
+
+@media (max-width: 760px) {
+  .home-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .dashboard-header h1 {
   max-width: 900px;
   margin: 10px 0 0;

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EduNex | Dashboard</title>
   <meta name="description" content="Работно пространство на EduNex">
-  <link rel="stylesheet" href="styles.css?v=20261129-1650">
+  <link rel="stylesheet" href="styles.css?v=20261129-1700">
 </head>
 
 <body class="dashboard-page">
@@ -99,15 +99,6 @@
           </span>
         </div>
 
-        <button class="notification-button">
-
-          🔔
-
-          <span class="notification-badge">
-            4
-          </span>
-
-        </button>
 
       </div>
 
@@ -121,118 +112,30 @@
           </div>
         </div>
 
-        <div class="workspace-cards">
+        <div class="workspace-cards home-metrics-grid">
 
-          <div class="workspace-card">
-
+          <div class="workspace-card home-metric-card">
             <h3>Документи</h3>
-            <h2>12</h2>
-
-            <p>
-              Активни документи
-            </p>
-
+            <h2 id="home-documents-count">—</h2>
+            <p>Активни документи</p>
           </div>
 
-          <div class="workspace-card">
-
+          <div class="workspace-card home-metric-card">
             <h3>Задачи</h3>
-            <h2>7</h2>
-
-            <p>
-              Активни задачи
-            </p>
-
+            <h2 id="home-tasks-count">—</h2>
+            <p>Активни задачи</p>
           </div>
 
-          <div class="workspace-card">
-
+          <div class="workspace-card home-metric-card">
             <h3>Събития</h3>
-            <h2>3</h2>
-
-            <p>
-              Предстоящи събития
-            </p>
-
+            <h2 id="home-events-count">—</h2>
+            <p>Предстоящи събития</p>
           </div>
 
-          <div class="workspace-card">
-
+          <div class="workspace-card home-metric-card">
             <h3>Съобщения</h3>
-            <h2>4</h2>
-
-            <p>
-              Непрочетени съобщения
-            </p>
-
-          </div>
-
-        </div>
-
-        <div class="workspace-card">
-
-          <h3>Бързи действия</h3>
-
-          <button class="btn btn-primary">
-            Нов документ
-          </button>
-
-          <br><br>
-
-          <button class="btn btn-secondary" id="home-create-task-btn" data-create-task>
-            Нова задача
-          </button>
-
-        </div>
-
-        <br>
-
-        <div class="workspace-cards">
-
-          <div class="workspace-card">
-
-            <h3>Последна активност</h3>
-
-            <ul>
-              <li>Редактиран график на учители</li>
-              <li>Добавена нова задача</li>
-              <li>Създаден нов документ</li>
-            </ul>
-
-          </div>
-
-          <div class="workspace-card">
-
-            <h3>Предстоящи събития</h3>
-
-            <ul>
-              <li>Педагогически съвет</li>
-              <li>Родителска среща</li>
-              <li>STEM презентация</li>
-            </ul>
-
-          </div>
-
-          <div class="workspace-card">
-
-            <h3>Препоръки от EduNex AI</h3>
-
-            <ul>
-              <li>Имате 2 задачи с наближаващ срок.</li>
-              <li>Имате 4 непрочетени съобщения.</li>
-              <li>Не сте отваряли 5 файла от над 30 дни.</li>
-            </ul>
-
-          </div>
-
-          <div class="workspace-card">
-
-            <h3>Бързи действия</h3>
-
-            <button class="btn btn-primary">
-              Нов документ
-            </button>
-
+            <h2 id="home-messages-count">—</h2>
+            <p>Непрочетени съобщения</p>
           </div>
 
         </div>
@@ -756,7 +659,7 @@
 
   </div>
 
-  <script src="dashboard.js?v=20261129-1650"></script>
+  <script src="dashboard.js?v=20261129-1700"></script>
 
 </body>
 
