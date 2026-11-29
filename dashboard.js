@@ -1,6 +1,3 @@
-const localBackend = ["localhost", "127.0.0.1"].includes(
-  window.location.hostname,
-);
 const apiBase = "https://edunex-api.drilskib.workers.dev";
 const storedUser = JSON.parse(localStorage.getItem("edunexUser") || "null");
 const connectMicrosoftBtn = document.getElementById("connect-microsoft-btn");
@@ -73,15 +70,7 @@ let taskReloadPending = false;
 let preferredMicrosoftListId = "";
 let microsoftRetryUntil = 0;
 let microsoftRetryTimer = null;
-const currentUserPromise = localBackend
-  ? fetch("/api/auth/session")
-    .then(async (response) => {
-      if (!response.ok) return null;
-      const session = await response.json();
-      return session.authenticated ? session.user : null;
-    })
-    .catch(() => null)
-  : Promise.resolve(storedUser);
+const currentUserPromise = Promise.resolve(storedUser);
 
 function updateMicrosoftThrottleCountdown() {
   const remainingSeconds = Math.ceil(
@@ -393,37 +382,19 @@ workspaceToggle?.addEventListener("click", () => {
 
 });
 
+/*
+ * AI АСИСТЕНТ - временно изключен (HTML секцията също е коментирана в dashboard.html).
+ * Разкоментирай заедно с нея.
+ *
 const difyForm =
   document.getElementById("dify-form");
-
-const difyInput =
-  document.getElementById("dify-input");
-
-const difyMessages =
-  document.getElementById("dify-messages");
 
 if (difyForm) {
   difyForm.addEventListener("submit", (event) => {
     event.preventDefault();
   });
 }
-
-function addMessage(text, className) {
-
-  const message =
-    document.createElement("div");
-
-  message.className =
-    `agent-message ${className}`;
-
-  message.textContent = text;
-
-  difyMessages.appendChild(message);
-
-  difyMessages.scrollTop =
-    difyMessages.scrollHeight;
-
-}
+ */
 
 document
   .querySelectorAll("[data-create-task]")
@@ -2463,22 +2434,8 @@ logoutBtn?.addEventListener(
 
     event.preventDefault();
 
-    const finishLogout = () => {
-      localStorage.removeItem("edunexUser");
-      window.location.assign("auth.html#login");
-    };
-
-    if (!localBackend) {
-      finishLogout();
-      return;
-    }
-
-    fetch("/api/auth/logout", { method: "POST" })
-      .then((response) => {
-        if (!response.ok) throw new Error("Неуспешен изход от акаунта.");
-        finishLogout();
-      })
-      .catch((error) => alert(error.message));
+    localStorage.removeItem("edunexUser");
+    window.location.assign("auth.html#login");
 
   }
 );
@@ -2489,25 +2446,21 @@ document.getElementById("delete-account-btn")?.addEventListener("click", async (
   }
 
   try {
-    const currentUser = (await currentUserPromise) || storedUser;
+    const currentUser = await currentUserPromise;
     if (!currentUser?.id) {
       throw new Error("Профилът няма валиден ID. Излезте и влезте отново, след което опитайте пак.");
     }
 
-    const url = localBackend
-      ? "/api/auth/account"
-      : `${apiBase}/api/auth/account`;
-    const response = await fetch(url, {
+    const response = await fetch(`${apiBase}/api/auth/account`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: localBackend ? undefined : JSON.stringify({ userId: currentUser.id }),
+      body: JSON.stringify({ userId: currentUser.id }),
     });
     const result = await response.json();
     if (!response.ok) {
       throw new Error(result.error || "Неуспешно изтриване на акаунта.");
     }
     localStorage.removeItem("edunexUser");
-    localStorage.removeItem("edunexMicrosoftConsent");
     window.location.assign("auth.html#register");
   } catch (error) {
     alert(error.message);

@@ -1072,6 +1072,11 @@ export default {
       }
     }
 
+    /*
+     * AI АСИСТЕНТ - временно изключен (маршрутът към Dify).
+     * За включване: разкоментирай го, задай DIFY_API_KEY в Cloudflare
+     * и разкоментирай секцията в dashboard.html и кода в dashboard.js.
+     *
     if (request.method === "POST" && url.pathname === "/api/dify/chat") {
       const body = await readBody();
 
@@ -1117,6 +1122,7 @@ export default {
         return json({ error: "Възникна грешка при заявката към Dify." }, 500);
       }
     }
+     */
 
     if (request.method === "GET" && url.pathname === "/api/tasks") {
       const userId = url.searchParams.get("userId");
@@ -2426,55 +2432,6 @@ export default {
 
     if (
       request.method === "POST" &&
-      url.pathname === "/api/microsoft/calendar/schedule"
-    ) {
-      const body = await readBody();
-      const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
-      const schedules = Array.isArray(body?.schedules) ? body.schedules : [];
-      const startDateTime = typeof body?.startDateTime === "string" ? body.startDateTime : "";
-      const endDateTime = typeof body?.endDateTime === "string" ? body.endDateTime : "";
-      if (
-        !userId ||
-        !schedules.length ||
-        schedules.length > 20 ||
-        schedules.some((email) => typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) ||
-        !Number.isFinite(Date.parse(startDateTime)) ||
-        !Number.isFinite(Date.parse(endDateTime)) ||
-        Date.parse(endDateTime) <= Date.parse(startDateTime) ||
-        Date.parse(endDateTime) - Date.parse(startDateTime) > 62 * 24 * 60 * 60 * 1000
-      ) {
-        return json({ error: "Провери имейлите и периода за проверка на заетостта." }, 400);
-      }
-
-      try {
-        const result = await requestMicrosoftGraphApi(
-          userId,
-          "/me/calendar/getSchedule",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              schedules: schedules.map((email) => email.trim()),
-              startTime: {
-                dateTime: new Date(startDateTime).toISOString().replace(/Z$/, ""),
-                timeZone: "UTC"
-              },
-              endTime: {
-                dateTime: new Date(endDateTime).toISOString().replace(/Z$/, ""),
-                timeZone: "UTC"
-              },
-              availabilityViewInterval: 30
-            })
-          }
-        );
-        return json({ schedules: result?.value || [] });
-      } catch (error) {
-        return microsoftApiErrorResponse(error, "Неуспешна проверка на заетостта.");
-      }
-    }
-
-    if (
-      request.method === "POST" &&
       url.pathname === "/api/microsoft/calendar/events"
     ) {
       const body = await readBody();
@@ -3061,10 +3018,6 @@ export default {
         console.error(error);
         return json({ error: "Неуспешна проверка на Microsoft връзката." }, 500);
       }
-    }
-
-    if (request.method === "GET" && url.pathname === "/test-todo") {
-      return json({ todoEndpointLoaded: true });
     }
 
     return json({ error: "Няма такъв endpoint." }, 404);

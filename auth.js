@@ -1,13 +1,7 @@
 const tabs = document.querySelectorAll(".tab-button");
 const forms = document.querySelectorAll(".auth-form");
 const switchLink = document.querySelector(".switch-link");
-const localBackend = ["localhost", "127.0.0.1"].includes(
-  window.location.hostname,
-);
-const apiBase = localBackend
-  ? ""
-  : "https://edunex-api.drilskib.workers.dev";
-let verifiedRegistrationEmail = null;
+const apiBase = "https://edunex-api.drilskib.workers.dev";
 
 function activateTab(name) {
   tabs.forEach((tab) => {
@@ -28,31 +22,16 @@ switchLink.addEventListener("click", (event) => {
   activateTab("register");
 });
 
-document.querySelectorAll("[data-provider]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const mode =
-      document.querySelector(".tab-button.active")?.dataset.tab || "register";
-    window.location.assign(
-      `${apiBase}/auth/${button.dataset.provider}?mode=${mode}`,
-    );
-  });
-});
-
 document
   .querySelector("#register-form")
   .addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const emails = [form.get("register-microsoft-email")].filter(Boolean);
     const body = {
       name: form.get("register-name"),
       role: form.get("register-role"),
       microsoftEmail: form.get("register-microsoft-email"),
-      email:
-        emails.find(
-          (email) =>
-            email.trim().toLowerCase() === verifiedRegistrationEmail,
-        ) || emails[0],
+      email: form.get("register-microsoft-email"),
       password: form.get("register-password"),
       passwordConfirmation: form.get("register-password-confirm"),
     };
@@ -105,14 +84,10 @@ if (hash === "register") {
 }
 
 const authSearchParams = new URLSearchParams(window.location.search);
-const oauthError = authSearchParams.get("error");
 
 if (authSearchParams.get("microsoftConnected") === "1") {
   localStorage.removeItem("edunexUser");
   sessionStorage.setItem("microsoftJustConnected", "1");
-}
-if (oauthError) {
-  window.alert(`OAuth удостоверяването не бе успешно: ${oauthError}`);
 }
 
 document
@@ -133,26 +108,7 @@ document
     }
   });
 
-if (localBackend) {
-  fetch("/api/auth/session")
-    .then(async (response) => {
-      if (!response.ok) return null;
-      return response.json();
-    })
-    .then((session) => {
-      if (session?.authenticated) {
-        window.location.replace("dashboard.html");
-        return;
-      }
-      if (session?.registrationEmail) {
-        activateTab("register");
-        verifiedRegistrationEmail = session.registrationEmail.toLowerCase();
-        const emailInput = document.getElementById("register-microsoft-email");
-        emailInput.value = session.registrationEmail;
-      }
-    })
-    .catch(() => { });
-} else if (
+if (
   localStorage.getItem("edunexUser") &&
   sessionStorage.getItem("microsoftJustConnected") !== "1"
 ) {

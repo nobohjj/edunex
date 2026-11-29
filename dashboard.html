@@ -29,15 +29,6 @@
           <span>Начало</span>
         </button>
 
-        <button class="dashboard-nav-item" type="button" disabled aria-disabled="true" title="Скоро налично">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
-            <path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
-          </svg>
-          <span>AI Асистент</span>
-          <span class="nav-badge">Скоро</span>
-        </button>
-
         <button class="dashboard-nav-item" id="workspace-toggle" type="button" aria-controls="workspace-submenu">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="2" y="7" width="20" height="14" rx="2" />
@@ -187,6 +178,31 @@
       </section>
 
 
+      <!--
+        ===================================================================
+        AI АСИСТЕНТ - временно изключен (целият код е в този коментар).
+        За да го включиш отново:
+          1) върни бутона от част 1 в <nav class="dashboard-nav">, веднага
+             след бутона "Начало";
+          2) върни секцията от част 2 на това място (преди #documents-section);
+          3) разкоментирай кода в dashboard.js (блокът "AI АСИСТЕНТ");
+          4) разкоментирай маршрута /api/dify/chat във worker.js и задай
+             DIFY_API_KEY в Cloudflare.
+        ===================================================================
+
+        ЧАСТ 1: бутон в страничната навигация
+
+        <button class="dashboard-nav-item" type="button" disabled aria-disabled="true" title="Скоро налично">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+            <path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
+          </svg>
+          <span>AI Асистент</span>
+          <span class="nav-badge">Скоро</span>
+        </button>
+
+        ЧАСТ 2: секция "AI Асистент"
+
       <section id="ai-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
@@ -216,6 +232,7 @@
         </div>
 
       </section>
+      -->
 
       <section id="documents-section" class="dashboard-section" hidden>
 
@@ -539,7 +556,7 @@
           </div>
         </div>
 
-        <div class="workspace-card m365-card" id="teams-card">
+        <div class="workspace-card m365-card">
           <h3>Microsoft Teams</h3>
           <p class="teams-account-note">Нужен е работен / училищен акаунт за да работи връзката.</p>
           <p class="m365-help">Преглеждайте екипи, канали и чатове, четете и изпращайте съобщения.</p>
@@ -621,7 +638,7 @@
           </div>
         </div>
 
-        <div class="workspace-card m365-card" id="onedrive-card">
+        <div class="workspace-card m365-card">
           <h3>Microsoft OneDrive</h3>
           <p class="m365-help">Управлявайте файлове и папки в свързания Microsoft OneDrive.</p>
 
