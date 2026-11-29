@@ -794,6 +794,12 @@ footer {
     color 0.2s ease;
 }
 
+.dashboard-nav-item:disabled,
+.dashboard-nav-item[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
 .dashboard-nav-item:hover,
 .dashboard-nav-item.active {
   background: #eff8f5;

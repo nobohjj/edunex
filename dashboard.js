@@ -327,7 +327,7 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
 
     const sectionName = button.dataset.section;
 
-    if (!sectionName) {
+    if (!sectionName || sectionName === "ai") {
       return;
     }
 
@@ -399,77 +399,6 @@ if (difyForm) {
   difyForm.addEventListener("submit", (event) => {
     event.preventDefault();
   });
-
-  /* The AI assistant is temporarily unavailable. */
-
-  /*
-  difyForm.addEventListener(
-    "submit",
-    async (event) => {
-
-      event.preventDefault();
-
-      const message =
-        difyInput.value.trim();
-
-      if (!message) {
-        return;
-      }
-
-      addMessage(
-        message,
-        "user-message"
-      );
-
-      difyInput.value = "";
-
-      try {
-
-        const response =
-          await fetch(
-            `${apiBase}/api/dify/chat`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json"
-              },
-              body: JSON.stringify({
-                message
-              })
-            }
-          );
-
-        const result =
-          await response.json();
-
-        if (!response.ok) {
-
-          throw new Error(
-            result.error ||
-            "Грешка при връзката с EduNex AI."
-          );
-
-        }
-
-        addMessage(
-          result.answer ||
-          "Няма получен отговор.",
-          "assistant-message"
-        );
-
-      } catch (error) {
-
-        addMessage(
-          error.message,
-          "assistant-message error-message"
-        );
-
-      }
-
-    }
-  );
-  */
-
 }
 
 function addMessage(text, className) {
