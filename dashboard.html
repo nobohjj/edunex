@@ -68,11 +68,8 @@
           <span>Начало</span>
         </button>
 
-        <!-- БУТОН "AI Асистент" - ВИДИМ, но ИЗКЛЮЧЕН (disabled), не може да се отваря.
-             Значката "Скоро" показва, че функцията предстои.
-             aria-disabled="true" казва на екранните четци, че бутонът е неактивен.
-             title="Скоро налично" е подсказката, която излиза при задържане на мишката. -->
-        <button class="dashboard-nav-item" type="button" disabled aria-disabled="true" title="Скоро налично">
+        <!-- БУТОН "AI Асистент" - отваря секцията за разговор с BgGPT -->
+        <button class="dashboard-nav-item" data-section="ai" type="button">
           <!-- Иконка "искри" (две звездички), нарисувана с два <path> -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <!-- Голямата искра -->
@@ -82,8 +79,6 @@
           </svg>
           <!-- Името на секцията -->
           <span>AI Асистент</span>
-          <!-- Значката "Скоро" (оформена от клас nav-badge в styles.css) -->
-          <span class="nav-badge">Скоро</span>
         </button>
 
         <!-- БУТОН "Работно пространство" - не отваря секция, а разгъва/сгъва подменюто под него. aria-controls сочи кой елемент управлява -->
@@ -269,29 +264,15 @@
       </section>
 
 
-      <!--
-        ===================================================================
-        AI АСИСТЕНТ - бутонът в менюто вече се ВИЖДА (изключен, със значка
-        "Скоро"), но самата секция по-долу остава В КОМЕНТАР, затова не
-        може да бъде отворена.
-        За да я включите в бъдеще:
-          1) махнете атрибутите disabled и aria-disabled от бутона
-             "AI Асистент" горе в менюто и добавете data-section="ai";
-          2) върнете секцията по-долу извън коментара (преди #documents-section);
-          3) разкоментирайте кода в dashboard.js (блокът "AI АСИСТЕНТ");
-          4) задайте BGGPT_API_KEY като secret в Cloudflare Worker и свържете
-             интерфейса с активния маршрут /api/bggpt/chat във worker.js.
-        ===================================================================
-
       <section id="ai-section" class="dashboard-section" hidden>
 
         <div class="section-heading">
-          <h2>AI Асистент <span class="nav-badge">Скоро</span></h2>
+          <h2>AI Асистент</h2>
         </div>
 
         <div class="agent-chat">
 
-          <div class="agent-chat-messages" id="dify-messages">
+          <div class="agent-chat-messages" id="bggpt-messages" aria-live="polite">
 
             <div class="agent-message assistant-message">
               Как мога да Ви помогна?
@@ -299,11 +280,11 @@
 
           </div>
 
-          <form class="agent-chat-form" id="dify-form">
+          <form class="agent-chat-form" id="bggpt-form">
 
-            <input id="dify-input" type="text" placeholder="Функцията е в разработка" autocomplete="off" disabled>
+            <input id="bggpt-input" type="text" placeholder="Напишете съобщение..." autocomplete="off" maxlength="4000">
 
-            <button type="submit" disabled>
+            <button type="submit">
               Изпрати
             </button>
 
@@ -312,7 +293,6 @@
         </div>
 
       </section>
-      -->
 
       <!-- СЕКЦИЯ "ДОКУМЕНТИ" (Microsoft Excel). Скрита, докато не се избере от менюто -->
       <section id="documents-section" class="dashboard-section" hidden>

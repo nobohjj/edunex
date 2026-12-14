@@ -505,7 +505,7 @@ const sections = {
   settings: document.getElementById("settings-section")
 };
 
-// За всеки бутон от менюто (включително изключения AI Асистент)...
+// За всеки бутон от менюто...
 document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
 
   // ...при клик...
@@ -514,8 +514,8 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
     // Чете от data-section на бутона коя секция да отвори
     const sectionName = button.dataset.section;
 
-    // Ако бутонът няма секция (напр. "Работно пространство") ИЛИ е "ai" - не прави нищо. Така AI Асистент не може да се отвори
-    if (!sectionName || sectionName === "ai") {
+    // Ако бутонът няма секция (например "Работно пространство") - не отваря панел
+    if (!sectionName) {
       return;
     }
 
@@ -593,20 +593,92 @@ workspaceToggle?.addEventListener("click", () => {
 
 });
 
-/*
- * AI АСИСТЕНТ - временно изключен (HTML секцията също е коментирана в dashboard.html).
- * Бутонът в менюто се вижда със значка "Скоро", но е изключен и не може да се отвори.
- * Разкоментирай заедно със секцията, когато функцията е готова.
- *
-const difyForm =
-  document.getElementById("dify-form");
+// AI АСИСТЕНТ - изпраща съобщенията към BgGPT през сървърния маршрут
+const bggptForm = document.getElementById("bggpt-form");
+const bggptInput = document.getElementById("bggpt-input");
+const bggptMessages = document.getElementById("bggpt-messages");
 
-if (difyForm) {
-  difyForm.addEventListener("submit", (event) => {
+if (bggptForm && bggptInput && bggptMessages) {
+  bggptForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+
+    const message = bggptInput.value.trim();
+    if (!message) return;
+
+    const currentUser = await currentUserPromise;
+    if (!currentUser?.id) {
+      const errorMessage = document.createElement("div");
+      errorMessage.className = "agent-message error-message";
+      errorMessage.textContent = "Трябва да влезете в профила си, за да използвате AI асистента.";
+      bggptMessages.append(errorMessage);
+      bggptMessages.scrollTop = bggptMessages.scrollHeight;
+      return;
+    }
+
+    const submitButton = bggptForm.querySelector('button[type="submit"]');
+    const userMessage = document.createElement("div");
+    userMessage.className = "agent-message user-message";
+    userMessage.textContent = message;
+    bggptMessages.append(userMessage);
+
+    bggptInput.value = "";
+    bggptInput.disabled = true;
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.textContent = "Изпращане...";
+    }
+
+    const loadingMessage = document.createElement("div");
+    loadingMessage.className = "agent-message assistant-message";
+    loadingMessage.textContent = "BgGPT мисли...";
+    bggptMessages.append(loadingMessage);
+    bggptMessages.scrollTop = bggptMessages.scrollHeight;
+
+    try {
+      const response = await fetch(`${apiBase}/api/bggpt/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          userId: String(currentUser.id)
+        })
+      });
+
+      const result = await response.json();
+      loadingMessage.remove();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Възникна грешка при заявката към BgGPT.");
+      }
+
+      if (typeof result.answer !== "string") {
+        throw new Error("BgGPT върна невалиден отговор.");
+      }
+
+      const answerMessage = document.createElement("div");
+      answerMessage.className = "agent-message assistant-message";
+      answerMessage.textContent = result.answer;
+      bggptMessages.append(answerMessage);
+    } catch (error) {
+      loadingMessage.remove();
+      const errorMessage = document.createElement("div");
+      errorMessage.className = "agent-message error-message";
+      errorMessage.textContent =
+        error instanceof Error
+          ? error.message
+          : "Възникна грешка при заявката към BgGPT.";
+      bggptMessages.append(errorMessage);
+    } finally {
+      bggptInput.disabled = false;
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = "Изпрати";
+      }
+      bggptMessages.scrollTop = bggptMessages.scrollHeight;
+      bggptInput.focus();
+    }
   });
 }
- */
 
 // Намира всички елементи с атрибут data-create-task (бутони "Създай задача", ако има такива) и за всеки...
 document
