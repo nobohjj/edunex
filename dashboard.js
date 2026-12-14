@@ -842,6 +842,125 @@ function addBggptMessage(role, content) {
   bggptMessages.append(message);
 }
 
+function addBggptPendingAction(action) {
+  if (!action?.id || !bggptMessages) return;
+  const alreadyRendered = Array.from(
+    bggptMessages.querySelectorAll("[data-bggpt-action-id]"),
+  ).some((card) => card.dataset.bggptActionId === action.id);
+  if (alreadyRendered) return;
+
+  const card = document.createElement("div");
+  card.className = "bggpt-action-card";
+  card.dataset.bggptActionId = action.id;
+
+  const title = document.createElement("strong");
+  title.textContent = "Потвърждение за Microsoft 365";
+  card.append(title);
+
+  const summary = document.createElement("p");
+  summary.textContent = action.summary || "Microsoft Graph промяна";
+  card.append(summary);
+
+  if (action.expires_at) {
+    const expires = document.createElement("small");
+    expires.textContent = `Изтича: ${new Date(action.expires_at).toLocaleString("bg-BG")}`;
+    card.append(expires);
+  }
+
+  const controls = document.createElement("div");
+  controls.className = "bggpt-action-controls";
+
+  const confirmButton = document.createElement("button");
+  confirmButton.type = "button";
+  confirmButton.className = "bggpt-action-confirm";
+  confirmButton.textContent = "Потвърди и изпълни";
+
+  const rejectButton = document.createElement("button");
+  rejectButton.type = "button";
+  rejectButton.className = "bggpt-action-reject";
+  rejectButton.textContent = "Откажи";
+
+  const status = document.createElement("p");
+  status.className = "bggpt-action-status";
+  status.setAttribute("role", "status");
+
+  const decide = async (decision) => {
+    confirmButton.disabled = true;
+    rejectButton.disabled = true;
+    status.textContent = decision === "confirm" ? "Изпълнява се..." : "Отказва се...";
+    try {
+      const currentUser = await currentUserPromise;
+      if (!currentUser?.id) {
+        throw new Error("Трябва да влезете в профила си.");
+      }
+
+      const response = await fetch(
+        `${apiBase}/api/bggpt/actions/${encodeURIComponent(action.id)}/${decision}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: String(currentUser.id) })
+        }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 400 || response.status === 409 || response.status === 410 || response.status >= 500) {
+          card.remove();
+          if (activeBggptConversationId === action.conversation_id) {
+            const errorMessage = document.createElement("div");
+            errorMessage.className = "agent-message error-message";
+            errorMessage.textContent = result.error || "Действието не беше изпълнено.";
+            bggptMessages.append(errorMessage);
+            bggptMessages.scrollTop = bggptMessages.scrollHeight;
+          }
+          return;
+        }
+        throw new Error(result.error || "Неуспешна обработка на действието.");
+      }
+
+      card.remove();
+      if (
+        typeof result.answer === "string" &&
+        activeBggptConversationId === action.conversation_id
+      ) {
+        addBggptMessage("assistant", result.answer);
+      }
+      if (decision === "confirm" || decision === "reject") {
+        loadBggptConversations().catch(showBggptConversationListError);
+      }
+      bggptMessages.scrollTop = bggptMessages.scrollHeight;
+    } catch (error) {
+      status.textContent =
+        error instanceof Error ? error.message : "Неуспешна обработка на действието.";
+      confirmButton.disabled = false;
+      rejectButton.disabled = false;
+    }
+  };
+
+  confirmButton.addEventListener("click", () => decide("confirm"));
+  rejectButton.addEventListener("click", () => decide("reject"));
+  controls.append(confirmButton, rejectButton);
+  card.append(controls, status);
+  bggptMessages.append(card);
+}
+
+async function loadBggptPendingActions(conversationId) {
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    throw new Error("Трябва да влезете в профила си, за да видите чакащите действия.");
+  }
+
+  const response = await fetch(
+    `${apiBase}/api/bggpt/actions?conversationId=${encodeURIComponent(conversationId)}&userId=${encodeURIComponent(currentUser.id)}`
+  );
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Неуспешно зареждане на чакащите действия.");
+  }
+  if (activeBggptConversationId !== conversationId) return;
+  (Array.isArray(result.actions) ? result.actions : []).forEach(addBggptPendingAction);
+}
+
 function resetBggptConversation() {
   activeBggptConversationId = null;
   bggptMessages.replaceChildren();
@@ -896,6 +1015,7 @@ async function openBggptConversation(conversationId) {
   (Array.isArray(result.messages) ? result.messages : []).forEach((message) => {
     addBggptMessage(message.role, message.content);
   });
+  await loadBggptPendingActions(result.conversation.id);
   renderBggptConversations();
   bggptMessages.scrollTop = bggptMessages.scrollHeight;
 }
@@ -970,6 +1090,9 @@ if (bggptForm && bggptInput && bggptMessages) {
         activeBggptConversationId = result.conversationId;
       }
       addBggptMessage("assistant", result.answer);
+      (Array.isArray(result.pendingActions) ? result.pendingActions : []).forEach(
+        addBggptPendingAction,
+      );
 
       if (typeof result.titleWarning === "string") {
         const warningMessage = document.createElement("div");

@@ -3038,6 +3038,68 @@ body.dashboard-page .agent-chat-form input:disabled {
   cursor: pointer;
 }
 
+.bggpt-action-card {
+  display: grid;
+  gap: 10px;
+  max-width: 100%;
+  padding: 14px;
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+.bggpt-action-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bggpt-action-card > p:first-of-type {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.bggpt-action-card small,
+.bggpt-action-status {
+  color: var(--muted);
+}
+
+.bggpt-action-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bggpt-action-controls button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bggpt-action-confirm {
+  background: var(--primary);
+  color: #fff;
+}
+
+.bggpt-action-reject {
+  background: #e8eaf0;
+  color: var(--text);
+}
+
+.bggpt-action-controls button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.bggpt-action-status {
+  font-size: 0.9rem;
+}
+
 .markdown-message {
   white-space: normal;
 }
