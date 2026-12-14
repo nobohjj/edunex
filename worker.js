@@ -1325,6 +1325,7 @@ export default {
         await env.DB.prepare(`DELETE FROM microsoft_tokens WHERE user_id = ?`).bind(userId).run();
         // Изтриваме всички негови задачи (таблица tasks).
         await env.DB.prepare(`DELETE FROM tasks WHERE user_id = ?`).bind(userId).run();
+        await env.DB.prepare(`DELETE FROM bggpt_conversations WHERE user_id = ?`).bind(userId).run();
         // Накрая изтриваме самия потребител от таблица users. Редът е важен: първо зависимите данни, после
         // основният запис.
         const result = await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
@@ -1978,6 +1979,71 @@ export default {
       }
     }
 
+    if (request.method === "GET" && url.pathname === "/api/bggpt/chats") {
+      const userId = url.searchParams.get("userId");
+      if (!userId || !userId.trim()) {
+        return json({ error: "Липсва потребител." }, 400);
+      }
+
+      try {
+        const result = await env.DB.prepare(`
+          SELECT id, title, created_at, updated_at
+          FROM bggpt_conversations
+          WHERE user_id = ?
+          ORDER BY updated_at DESC
+          LIMIT 100
+        `).bind(userId.trim()).all();
+
+        return json({ conversations: result.results || [] });
+      } catch (error) {
+        console.error(error);
+        return json({ error: "Неуспешно зареждане на разговорите." }, 500);
+      }
+    }
+
+    const bggptConversationMatch = url.pathname.match(/^\/api\/bggpt\/chats\/([^/]+)$/);
+    if (request.method === "GET" && bggptConversationMatch) {
+      const userId = url.searchParams.get("userId");
+      if (!userId || !userId.trim()) {
+        return json({ error: "Липсва потребител." }, 400);
+      }
+
+      let conversationId;
+      try {
+        conversationId = decodeURIComponent(bggptConversationMatch[1]);
+      } catch {
+        return json({ error: "Невалиден разговор." }, 400);
+      }
+
+      try {
+        const conversation = await env.DB.prepare(`
+          SELECT id, title, created_at, updated_at
+          FROM bggpt_conversations
+          WHERE id = ? AND user_id = ?
+          LIMIT 1
+        `).bind(conversationId, userId.trim()).first();
+
+        if (!conversation) {
+          return json({ error: "Разговорът не беше намерен." }, 404);
+        }
+
+        const result = await env.DB.prepare(`
+          SELECT role, content, created_at
+          FROM bggpt_messages
+          WHERE conversation_id = ?
+          ORDER BY id ASC
+        `).bind(conversationId).all();
+
+        return json({
+          conversation,
+          messages: result.results || []
+        });
+      } catch (error) {
+        console.error(error);
+        return json({ error: "Неуспешно зареждане на разговора." }, 500);
+      }
+    }
+
     // Маршрут към BgGPT за AI асистента. API ключът се пази в Cloudflare Worker secret BGGPT_API_KEY.
     if (request.method === "POST" && url.pathname === "/api/bggpt/chat") {
       const body = await readBody();
@@ -1986,30 +2052,81 @@ export default {
         return json({ error: "Липсва съобщение." }, 400);
       }
 
-      if (typeof body.userId !== "string" || !body.userId.trim()) {
+      const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+      const message = body.message.trim();
+      if (!userId) {
         return json({ error: "Липсва потребител." }, 400);
+      }
+
+      if (message.length > 4000) {
+        return json({ error: "Съобщението е твърде дълго (максимум 4000 знака)." }, 400);
       }
 
       if (!env.BGGPT_API_KEY) {
         return json({ error: "BgGPT API ключът не е конфигуриран." }, 503);
       }
 
-      try {
-        const response = await fetch("https://api.bggpt.ai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.BGGPT_API_KEY}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            model: "bggpt-gemma-3-27b-fp8",
-            messages: [{ role: "user", content: body.message.trim() }],
-            max_tokens: 16384,
-            temperature: 0.2
-          })
-        });
+      const requestedConversationId =
+        typeof body.conversationId === "string" ? body.conversationId.trim() : "";
+      let conversation = null;
+      let conversationId = requestedConversationId;
+      let previousMessages = [];
 
-        const result = await response.json();
+      try {
+        if (conversationId) {
+          conversation = await env.DB.prepare(`
+            SELECT id, title
+            FROM bggpt_conversations
+            WHERE id = ? AND user_id = ?
+            LIMIT 1
+          `).bind(conversationId, userId).first();
+
+          if (!conversation) {
+            return json({ error: "Разговорът не беше намерен." }, 404);
+          }
+
+          const history = await env.DB.prepare(`
+            SELECT role, content
+            FROM bggpt_messages
+            WHERE conversation_id = ?
+            ORDER BY id DESC
+            LIMIT 40
+          `).bind(conversationId).all();
+          previousMessages = (history.results || []).reverse();
+        } else {
+          conversationId = crypto.randomUUID();
+        }
+
+        let response;
+        try {
+          response = await fetch("https://api.bggpt.ai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${env.BGGPT_API_KEY}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              model: "bggpt-gemma-3-27b-fp8",
+              messages: [
+                ...previousMessages,
+                { role: "user", content: message }
+              ],
+              max_tokens: 16384,
+              temperature: 0.2
+            })
+          });
+        } catch (error) {
+          console.error(error);
+          return json({ error: "Възникна грешка при заявката към BgGPT." }, 502);
+        }
+
+        let result;
+        try {
+          result = await response.json();
+        } catch (error) {
+          console.error(error);
+          return json({ error: "BgGPT върна невалиден отговор." }, 502);
+        }
 
         if (!response.ok) {
           return json(
@@ -2028,9 +2145,45 @@ export default {
           return json({ error: "BgGPT върна невалиден отговор." }, 502);
         }
 
-        return json({ answer });
-      } catch {
-        return json({ error: "Възникна грешка при заявката към BgGPT." }, 502);
+        const now = new Date().toISOString();
+        const title = Array.from(message).slice(0, 80).join("");
+        const statements = [];
+
+        if (!requestedConversationId) {
+          statements.push(
+            env.DB.prepare(`
+              INSERT INTO bggpt_conversations (id, user_id, title, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?)
+            `).bind(conversationId, userId, title, now, now)
+          );
+        }
+
+        statements.push(
+          env.DB.prepare(`
+            INSERT INTO bggpt_messages (conversation_id, role, content, created_at)
+            VALUES (?, 'user', ?, ?)
+          `).bind(conversationId, message, now),
+          env.DB.prepare(`
+            INSERT INTO bggpt_messages (conversation_id, role, content, created_at)
+            VALUES (?, 'assistant', ?, ?)
+          `).bind(conversationId, answer, now)
+        );
+
+        if (requestedConversationId) {
+          statements.push(
+            env.DB.prepare(`
+              UPDATE bggpt_conversations
+              SET updated_at = ?
+              WHERE id = ? AND user_id = ?
+            `).bind(now, conversationId, userId)
+          );
+        }
+
+        await env.DB.batch(statements);
+        return json({ conversationId, answer });
+      } catch (error) {
+        console.error(error);
+        return json({ error: "Неуспешно запазване на разговора." }, 500);
       }
     }
 

@@ -542,6 +542,10 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
       selectedSection.hidden = false;
     }
 
+    if (sectionName === "ai") {
+      loadBggptConversations(!bggptConversationsLoaded).catch(showBggptConversationListError);
+    }
+
     // При "Начало" - обновява числата (.catch(() => {}) = "ако има грешка, мълчи")
     if (sectionName === "home") {
       refreshHomeMetrics().catch(() => { });
@@ -597,13 +601,126 @@ workspaceToggle?.addEventListener("click", () => {
 const bggptForm = document.getElementById("bggpt-form");
 const bggptInput = document.getElementById("bggpt-input");
 const bggptMessages = document.getElementById("bggpt-messages");
+const bggptConversationList = document.getElementById("bggpt-chat-list");
+const bggptNewChatButton = document.getElementById("bggpt-new-chat");
+let activeBggptConversationId = null;
+let bggptConversations = [];
+let bggptConversationsLoaded = false;
+let bggptRequestInProgress = false;
+
+function showBggptConversationListError(error) {
+  if (!bggptConversationList) return;
+  bggptConversationsLoaded = false;
+  const message = document.createElement("p");
+  message.className = "bggpt-chat-list-empty";
+  message.textContent =
+    error instanceof Error ? error.message : "Неуспешно зареждане на разговорите.";
+  bggptConversationList.replaceChildren(message);
+}
+
+function renderBggptConversations() {
+  if (!bggptConversationList) return;
+  bggptConversationList.replaceChildren();
+
+  if (bggptConversations.length === 0) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.className = "bggpt-chat-list-empty";
+    emptyMessage.textContent = "Все още няма запазени разговори.";
+    bggptConversationList.append(emptyMessage);
+    return;
+  }
+
+  bggptConversations.forEach((conversation) => {
+    const button = document.createElement("button");
+    button.className = "bggpt-chat-item";
+    button.type = "button";
+    button.textContent = conversation.title || "Нов разговор";
+    button.title = button.textContent;
+    button.classList.toggle("active", conversation.id === activeBggptConversationId);
+    button.disabled = bggptRequestInProgress;
+    button.addEventListener("click", () => {
+      openBggptConversation(conversation.id).catch(showBggptConversationListError);
+    });
+    bggptConversationList.append(button);
+  });
+}
+
+function addBggptMessage(role, content) {
+  const message = document.createElement("div");
+  message.className =
+    role === "user"
+      ? "agent-message user-message"
+      : "agent-message assistant-message";
+  message.textContent = content;
+  bggptMessages.append(message);
+}
+
+function resetBggptConversation() {
+  activeBggptConversationId = null;
+  bggptMessages.replaceChildren();
+  addBggptMessage("assistant", "Как мога да Ви помогна?");
+  renderBggptConversations();
+  bggptInput.focus();
+}
+
+async function loadBggptConversations(openLatest = false) {
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    throw new Error("Трябва да влезете в профила си, за да видите запазените разговори.");
+  }
+
+  const response = await fetch(
+    `${apiBase}/api/bggpt/chats?userId=${encodeURIComponent(currentUser.id)}`,
+  );
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Неуспешно зареждане на разговорите.");
+  }
+
+  bggptConversations = Array.isArray(result.conversations) ? result.conversations : [];
+  bggptConversationsLoaded = true;
+  renderBggptConversations();
+
+  if (openLatest) {
+    if (bggptConversations.length > 0) {
+      await openBggptConversation(bggptConversations[0].id);
+    } else {
+      resetBggptConversation();
+    }
+  }
+}
+
+async function openBggptConversation(conversationId) {
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    throw new Error("Трябва да влезете в профила си, за да отворите разговор.");
+  }
+
+  const response = await fetch(
+    `${apiBase}/api/bggpt/chats/${encodeURIComponent(conversationId)}?userId=${encodeURIComponent(currentUser.id)}`,
+  );
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Неуспешно зареждане на разговора.");
+  }
+
+  activeBggptConversationId = result.conversation.id;
+  bggptMessages.replaceChildren();
+  (Array.isArray(result.messages) ? result.messages : []).forEach((message) => {
+    addBggptMessage(message.role, message.content);
+  });
+  renderBggptConversations();
+  bggptMessages.scrollTop = bggptMessages.scrollHeight;
+}
+
+bggptNewChatButton?.addEventListener("click", resetBggptConversation);
 
 if (bggptForm && bggptInput && bggptMessages) {
   bggptForm.addEventListener("submit", async (event) => {
     event.preventDefault();
 
     const message = bggptInput.value.trim();
-    if (!message) return;
+    if (!message || bggptRequestInProgress) return;
 
     const currentUser = await currentUserPromise;
     if (!currentUser?.id) {
@@ -615,7 +732,9 @@ if (bggptForm && bggptInput && bggptMessages) {
       return;
     }
 
+    bggptRequestInProgress = true;
     const submitButton = bggptForm.querySelector('button[type="submit"]');
+    const conversationId = activeBggptConversationId;
     const userMessage = document.createElement("div");
     userMessage.className = "agent-message user-message";
     userMessage.textContent = message;
@@ -623,6 +742,10 @@ if (bggptForm && bggptInput && bggptMessages) {
 
     bggptInput.value = "";
     bggptInput.disabled = true;
+    if (bggptNewChatButton) {
+      bggptNewChatButton.disabled = true;
+    }
+    renderBggptConversations();
     if (submitButton) {
       submitButton.disabled = true;
       submitButton.textContent = "Изпращане...";
@@ -640,7 +763,8 @@ if (bggptForm && bggptInput && bggptMessages) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message,
-          userId: String(currentUser.id)
+          userId: String(currentUser.id),
+          ...(conversationId ? { conversationId } : {})
         })
       });
 
@@ -655,10 +779,16 @@ if (bggptForm && bggptInput && bggptMessages) {
         throw new Error("BgGPT върна невалиден отговор.");
       }
 
-      const answerMessage = document.createElement("div");
-      answerMessage.className = "agent-message assistant-message";
-      answerMessage.textContent = result.answer;
-      bggptMessages.append(answerMessage);
+      if (typeof result.conversationId === "string") {
+        activeBggptConversationId = result.conversationId;
+      }
+      addBggptMessage("assistant", result.answer);
+
+      try {
+        await loadBggptConversations();
+      } catch (error) {
+        showBggptConversationListError(error);
+      }
     } catch (error) {
       loadingMessage.remove();
       const errorMessage = document.createElement("div");
@@ -670,10 +800,15 @@ if (bggptForm && bggptInput && bggptMessages) {
       bggptMessages.append(errorMessage);
     } finally {
       bggptInput.disabled = false;
+      if (bggptNewChatButton) {
+        bggptNewChatButton.disabled = false;
+      }
+      bggptRequestInProgress = false;
       if (submitButton) {
         submitButton.disabled = false;
         submitButton.textContent = "Изпрати";
       }
+      renderBggptConversations();
       bggptMessages.scrollTop = bggptMessages.scrollHeight;
       bggptInput.focus();
     }
