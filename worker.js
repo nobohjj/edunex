@@ -1539,6 +1539,112 @@ export default {
       "replace_text_document"
     ]);
 
+    const bggptAgentToolNames = new Set(
+      bggptAgentTools.map((tool) => tool.function.name)
+    );
+
+    const parseBggptTextToolCalls = (content) => {
+      if (typeof content !== "string") return [];
+      const calls = [];
+      const namePattern = /([A-Za-z][A-Za-z0-9_*]*)\s*\(/g;
+      let match;
+
+      while ((match = namePattern.exec(content)) && calls.length < 3) {
+        const name = match[1].replace(/\*/g, "_");
+        if (!bggptAgentToolNames.has(name)) continue;
+
+        let index = namePattern.lastIndex;
+        const args = {};
+        let valid = true;
+        const skipWhitespace = () => {
+          while (/\s/.test(content[index] || "")) index += 1;
+        };
+
+        while (index < content.length) {
+          skipWhitespace();
+          if (content[index] === ")") {
+            index += 1;
+            break;
+          }
+
+          const keyMatch = /^[A-Za-z][A-Za-z0-9_]*/.exec(content.slice(index));
+          if (!keyMatch || Object.prototype.hasOwnProperty.call(args, keyMatch[0])) {
+            valid = false;
+            break;
+          }
+          const key = keyMatch[0];
+          index += key.length;
+          skipWhitespace();
+          if (content[index] !== "=") {
+            valid = false;
+            break;
+          }
+          index += 1;
+          skipWhitespace();
+
+          const valueStart = index;
+          let depth = 0;
+          let inString = false;
+          let escaped = false;
+          while (index < content.length) {
+            const character = content[index];
+            if (inString) {
+              if (escaped) {
+                escaped = false;
+              } else if (character === "\\") {
+                escaped = true;
+              } else if (character === '"') {
+                inString = false;
+              }
+            } else if (character === '"') {
+              inString = true;
+            } else if (character === "{" || character === "[") {
+              depth += 1;
+            } else if (character === "}" || character === "]") {
+              depth -= 1;
+            } else if (depth === 0 && (character === "," || character === ")")) {
+              break;
+            }
+            index += 1;
+          }
+
+          const rawValue = content.slice(valueStart, index).trim();
+          if (!rawValue) {
+            valid = false;
+            break;
+          }
+          try {
+            args[key] = JSON.parse(rawValue);
+          } catch {
+            valid = false;
+            break;
+          }
+
+          skipWhitespace();
+          if (content[index] === ",") {
+            index += 1;
+            continue;
+          }
+          if (content[index] === ")") {
+            index += 1;
+            break;
+          }
+          valid = false;
+          break;
+        }
+
+        if (!valid) continue;
+        namePattern.lastIndex = index;
+        calls.push({
+          id: `text-tool-${crypto.randomUUID()}`,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) }
+        });
+      }
+
+      return calls;
+    };
+
     const requireMicrosoftAgentText = (value, label, maxLength = 255) => {
       if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
         throw new Error(`Невалидно поле „${label}“.`);
@@ -1890,6 +1996,17 @@ export default {
         case "create_text_document": {
           const action = prepareMicrosoftAgentAction(toolName, args);
           const { name, content, parentItemId } = action.args;
+          let folderName = "основната папка на OneDrive";
+          if (parentItemId) {
+            const parent = await requestMicrosoftGraphApi(
+              userId,
+              `/me/drive/items/${encodeURIComponent(parentItemId)}?$select=id,name,folder`
+            );
+            if (!parent?.folder) {
+              throw new Error("Избраната OneDrive папка не беше намерена.");
+            }
+            folderName = parent.name || "избраната папка";
+          }
           const parentPath = parentItemId
             ? `/me/drive/items/${encodeURIComponent(parentItemId)}/children`
             : "/me/drive/root/children";
@@ -1934,7 +2051,12 @@ export default {
             }
             throw uploadError;
           }
-          return { id: file.id, name: file.name || name, webUrl: file.webUrl };
+          return {
+            id: file.id,
+            name: file.name || name,
+            folderName,
+            webUrl: file.webUrl || ""
+          };
         }
         case "replace_text_document": {
           const action = prepareMicrosoftAgentAction(toolName, args);
@@ -1977,7 +2099,7 @@ export default {
         case "create_calendar_event":
           return `Готово — създадох събитието „${result.subject}“ в календара.`;
         case "create_text_document":
-          return `Готово — създадох новия текстов документ „${result.name}“ в OneDrive.`;
+          return `Готово — създадох „${result.name}“ в OneDrive → ${result.folderName}.${result.webUrl ? ` Линк: ${result.webUrl}` : ""}`;
         case "replace_text_document":
           return `Готово — обнових съдържанието на текстовия документ „${result.name}“ в OneDrive.`;
         default:
@@ -3094,7 +3216,7 @@ export default {
             recentUserContext
           );
         const hasMicrosoftSuccessClaim = (content) =>
-          /\bготово\b|\bсъздадох\b|\bсъздаден(?:а|о)?\b|\bдобавих\b|\bзаписах\b|\bпромених\b|\bредактирах\b|\bобнових\b|\bизпълних\b|\bуспешно\b|\bcreated\b|\bsaved\b|\bupdated\b|\bdone\b/i.test(
+          /(?:^|[^\p{L}\p{N}_])(?:готов(?:о|а|и)?|създадох|създаден(?:а|о|и)?|добавих|записах|промених|редактирах|обнових|изпълних|изпратих|преместих|изтрих|успешно\s+(?:създаден|добавен|записан|обновен)|created|saved|updated|done)(?=$|[^\p{L}\p{N}_])/iu.test(
             content
           );
         const failedMutationActions = [];
@@ -3150,13 +3272,11 @@ export default {
           const structuredToolCalls = Array.isArray(assistantMessage.tool_calls)
             ? assistantMessage.tool_calls
             : [];
-          const textualToolCall = parseBggptTextToolCall(assistantMessage.content);
+          const textualToolCalls = parseBggptTextToolCalls(assistantMessage.content);
           const toolCalls =
             structuredToolCalls.length > 0
               ? structuredToolCalls
-              : textualToolCall
-                ? [textualToolCall]
-                : [];
+              : textualToolCalls;
           if (toolCalls.length === 0) {
             if (typeof assistantMessage.content !== "string") {
               return json({ error: "BgGPT върна невалиден отговор." }, 502);
