@@ -279,8 +279,8 @@
              "AI Асистент" горе в менюто и добавете data-section="ai";
           2) върнете секцията по-долу извън коментара (преди #documents-section);
           3) разкоментирайте кода в dashboard.js (блокът "AI АСИСТЕНТ");
-          4) разкоментирайте маршрута /api/dify/chat във worker.js и задайте
-             DIFY_API_KEY в Cloudflare.
+          4) задайте BGGPT_API_KEY като secret в Cloudflare Worker и свържете
+             интерфейса с активния маршрут /api/bggpt/chat във worker.js.
         ===================================================================
 
       <section id="ai-section" class="dashboard-section" hidden>

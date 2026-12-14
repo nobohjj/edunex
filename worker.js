@@ -1978,18 +1978,8 @@ export default {
       }
     }
 
-    // ИЗКЛЮЧЕН КОД: всичко от тук до „*/“ е коментар (многоредов коментар в стил /* … */) — браузърът/Cloudflare
-    // не го изпълнява. Това е готов маршрут „/api/dify/chat“ за AI асистент (услугата Dify), който засега е
-    // изключен. Какво би правил: приема съобщение (message) и идентификатор на потребител (userId), проверява
-    // ги, праща съобщението към api.dify.ai с тайния ключ DIFY_API_KEY (от env) и връща отговора на асистента
-    // (answer) към браузъра. За да го включиш: махни /* и */, добави DIFY_API_KEY в настройките на Cloudflare и
-    // разкоментирай и частите в dashboard.html и dashboard.js.
-    /*
-     * AI АСИСТЕНТ - временно изключен (маршрутът към Dify).
-     * За включване: разкоментирай го, задай DIFY_API_KEY в Cloudflare
-     * и разкоментирай секцията в dashboard.html и кода в dashboard.js.
-     *
-    if (request.method === "POST" && url.pathname === "/api/dify/chat") {
+    // Маршрут към BgGPT за AI асистента. API ключът се пази в Cloudflare Worker secret BGGPT_API_KEY.
+    if (request.method === "POST" && url.pathname === "/api/bggpt/chat") {
       const body = await readBody();
 
       if (!body || typeof body.message !== "string" || !body.message.trim()) {
@@ -2000,23 +1990,22 @@ export default {
         return json({ error: "Липсва потребител." }, 400);
       }
 
-      if (!env.DIFY_API_KEY) {
-        return json({ error: "Dify API ключът не е конфигуриран." }, 503);
+      if (!env.BGGPT_API_KEY) {
+        return json({ error: "BgGPT API ключът не е конфигуриран." }, 503);
       }
 
       try {
-        const response = await fetch("https://api.dify.ai/v1/chat-messages", {
+        const response = await fetch("https://api.bggpt.ai/v1/chat/completions", {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${env.DIFY_API_KEY}`,
+            Authorization: `Bearer ${env.BGGPT_API_KEY}`,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            inputs: {},
-            query: body.message,
-            response_mode: "blocking",
-            conversation_id: "",
-            user: body.userId.trim()
+            model: "bggpt-gemma-3-27b-fp8",
+            messages: [{ role: "user", content: body.message.trim() }],
+            max_tokens: 16384,
+            temperature: 0.2
           })
         });
 
@@ -2024,17 +2013,26 @@ export default {
 
         if (!response.ok) {
           return json(
-            { error: result.message || "Грешка при заявката към Dify." },
+            {
+              error:
+                result.error?.message ||
+                result.message ||
+                "Грешка при заявката към BgGPT."
+            },
             response.status
           );
         }
 
-        return json({ answer: result.answer });
+        const answer = result.choices?.[0]?.message?.content;
+        if (typeof answer !== "string") {
+          return json({ error: "BgGPT върна невалиден отговор." }, 502);
+        }
+
+        return json({ answer });
       } catch {
-        return json({ error: "Възникна грешка при заявката към Dify." }, 500);
+        return json({ error: "Възникна грешка при заявката към BgGPT." }, 502);
       }
     }
-     */
 
     // МАРШРУТ: списък със задачите на потребителя — GET към „/api/tasks“.
     if (request.method === "GET" && url.pathname === "/api/tasks") {
