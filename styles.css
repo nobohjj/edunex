@@ -2969,7 +2969,16 @@ body.dashboard-page .agent-chat-form input:disabled {
   font-size: 0.9rem;
 }
 
+.bggpt-chat-item-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
 .bggpt-chat-item {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   padding: 10px 12px;
   overflow: hidden;
@@ -2984,6 +2993,24 @@ body.dashboard-page .agent-chat-form input:disabled {
   cursor: pointer;
 }
 
+.bggpt-chat-delete {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bggpt-chat-delete:hover {
+  background: #fff2ef;
+  color: #9a3a32;
+}
+
 .bggpt-chat-item:hover,
 .bggpt-chat-item.active {
   border-color: var(--line);
@@ -2995,6 +3022,11 @@ body.dashboard-page .agent-chat-form input:disabled {
   opacity: 0.65;
 }
 
+.bggpt-chat-delete:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
 .bggpt-new-chat {
   min-height: 40px;
   padding: 0 16px;
@@ -3004,6 +3036,59 @@ body.dashboard-page .agent-chat-form input:disabled {
   color: #fff;
   font-weight: 700;
   cursor: pointer;
+}
+
+.markdown-message {
+  white-space: normal;
+}
+
+.markdown-message p {
+  margin: 0.35em 0;
+}
+
+.markdown-message > :first-child {
+  margin-top: 0;
+}
+
+.markdown-message > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-message ul,
+.markdown-message ol {
+  margin: 0.5em 0;
+  padding-left: 1.5em;
+}
+
+.markdown-message li + li {
+  margin-top: 0.25em;
+}
+
+.markdown-message h2,
+.markdown-message h3,
+.markdown-message h4,
+.markdown-message h5,
+.markdown-message h6 {
+  margin: 0.65em 0 0.3em;
+  font-size: 1em;
+}
+
+.markdown-message pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.markdown-message code {
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.markdown-message pre code {
+  background: transparent;
 }
 
 .bggpt-chat-layout .agent-chat {

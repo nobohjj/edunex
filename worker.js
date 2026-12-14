@@ -88,6 +88,12 @@ export default {
       // Край на функцията readBody.
     };
 
+    const isBggptGreeting = (value) =>
+      typeof value === "string" &&
+      /^(здрасти|здравей(?:те)?|добър ден|добро утро|добър вечер|привет|hi|hello|hey)[\s!,.?…]*$/iu.test(
+        value.trim()
+      );
+
     // Функция „hashPassword“: превръща паролата в хеш (виж речника). В базата НИКОГА не бива да се пази
     // истинската парола — само хешът ѝ, та дори да изтече базата, паролите да не се четат директно.
     const hashPassword = async (password) => {
@@ -1994,7 +2000,14 @@ export default {
           LIMIT 100
         `).bind(userId.trim()).all();
 
-        return json({ conversations: result.results || [] });
+        const conversations = result.results || [];
+        return json({
+          conversations: conversations.map((conversation) =>
+            isBggptGreeting(conversation.title)
+              ? { ...conversation, title: "Общ разговор" }
+              : conversation
+          )
+        });
       } catch (error) {
         console.error(error);
         return json({ error: "Неуспешно зареждане на разговорите." }, 500);
@@ -2035,12 +2048,57 @@ export default {
         `).bind(conversationId).all();
 
         return json({
-          conversation,
+          conversation: isBggptGreeting(conversation.title)
+            ? { ...conversation, title: "Общ разговор" }
+            : conversation,
           messages: result.results || []
         });
       } catch (error) {
         console.error(error);
         return json({ error: "Неуспешно зареждане на разговора." }, 500);
+      }
+    }
+
+    if (request.method === "DELETE" && bggptConversationMatch) {
+      const userId = url.searchParams.get("userId");
+      if (!userId || !userId.trim()) {
+        return json({ error: "Липсва потребител." }, 400);
+      }
+
+      let conversationId;
+      try {
+        conversationId = decodeURIComponent(bggptConversationMatch[1]);
+      } catch {
+        return json({ error: "Невалиден разговор." }, 400);
+      }
+
+      try {
+        const conversation = await env.DB.prepare(`
+          SELECT id
+          FROM bggpt_conversations
+          WHERE id = ? AND user_id = ?
+          LIMIT 1
+        `).bind(conversationId, userId.trim()).first();
+
+        if (!conversation) {
+          return json({ error: "Разговорът не беше намерен." }, 404);
+        }
+
+        await env.DB.batch([
+          env.DB.prepare(`
+            DELETE FROM bggpt_messages
+            WHERE conversation_id = ?
+          `).bind(conversationId),
+          env.DB.prepare(`
+            DELETE FROM bggpt_conversations
+            WHERE id = ? AND user_id = ?
+          `).bind(conversationId, userId.trim())
+        ]);
+
+        return json({ deleted: true });
+      } catch (error) {
+        console.error(error);
+        return json({ error: "Неуспешно изтриване на разговора." }, 500);
       }
     }
 
@@ -2146,7 +2204,81 @@ export default {
         }
 
         const now = new Date().toISOString();
-        const title = Array.from(message).slice(0, 80).join("");
+        let title = conversation?.title || "Общ разговор";
+        if (isBggptGreeting(title)) {
+          title = "Общ разговор";
+        }
+        let titleWarning = false;
+
+        const shouldGenerateTitle =
+          !requestedConversationId || title === "Общ разговор";
+        const greetingOnly = isBggptGreeting(message);
+
+        if (shouldGenerateTitle && !greetingOnly) {
+          try {
+            const titleContext = [
+              ...previousMessages.slice(-8),
+              { role: "user", content: message },
+              { role: "assistant", content: answer }
+            ]
+              .map(
+                ({ role, content }) =>
+                  `${role === "user" ? "Потребител" : "BgGPT"}: ${content.slice(0, 1000)}`
+              )
+              .join("\n");
+            const titleResponse = await fetch("https://api.bggpt.ai/v1/chat/completions", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${env.BGGPT_API_KEY}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                model: "bggpt-gemma-3-27b-fp8",
+                messages: [
+                  {
+                    role: "system",
+                    content:
+                      "Създай кратко заглавие (2–6 думи) за темата на разговора на езика на участниците. Използвай съобщението и отговора. Върни само заглавието, без кавички и обяснения. Ако няма конкретна тема, върни „Общ разговор“."
+                  },
+                  { role: "user", content: titleContext }
+                ],
+                max_tokens: 32,
+                temperature: 0.1
+              })
+            });
+
+            const titleResult = await titleResponse.json();
+            if (!titleResponse.ok) {
+              throw new Error(
+                titleResult.error?.message ||
+                  titleResult.message ||
+                  "BgGPT не успя да създаде заглавие."
+              );
+            }
+
+            const generatedTitle = titleResult.choices?.[0]?.message?.content;
+            if (typeof generatedTitle !== "string") {
+              throw new Error("BgGPT върна невалидно заглавие.");
+            }
+
+            const normalizedTitle = generatedTitle
+              .trim()
+              .replace(/^["'“”`*_#]+|["'“”`*_#]+$/g, "")
+              .replace(/\s+/g, " ");
+            if (
+              !normalizedTitle ||
+              normalizedTitle.toLocaleLowerCase("bg") === message.toLocaleLowerCase("bg")
+            ) {
+              throw new Error("BgGPT върна празно или неописателно заглавие.");
+            }
+
+            title = Array.from(normalizedTitle).slice(0, 60).join("");
+          } catch (error) {
+            console.error("BgGPT title generation failed:", error);
+            titleWarning = true;
+          }
+        }
+
         const statements = [];
 
         if (!requestedConversationId) {
@@ -2173,14 +2305,23 @@ export default {
           statements.push(
             env.DB.prepare(`
               UPDATE bggpt_conversations
-              SET updated_at = ?
+              SET updated_at = ?, title = ?
               WHERE id = ? AND user_id = ?
-            `).bind(now, conversationId, userId)
+            `).bind(now, title, conversationId, userId)
           );
         }
 
         await env.DB.batch(statements);
-        return json({ conversationId, answer });
+        return json({
+          conversationId,
+          answer,
+          ...(titleWarning
+            ? {
+                titleWarning:
+                  "Не успях да определя тема; разговорът е запазен като „Общ разговор“."
+              }
+            : {})
+        });
       } catch (error) {
         console.error(error);
         return json({ error: "Неуспешно запазване на разговора." }, 500);

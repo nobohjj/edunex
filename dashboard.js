@@ -631,6 +631,9 @@ function renderBggptConversations() {
   }
 
   bggptConversations.forEach((conversation) => {
+    const row = document.createElement("div");
+    row.className = "bggpt-chat-item-row";
+
     const button = document.createElement("button");
     button.className = "bggpt-chat-item";
     button.type = "button";
@@ -641,17 +644,201 @@ function renderBggptConversations() {
     button.addEventListener("click", () => {
       openBggptConversation(conversation.id).catch(showBggptConversationListError);
     });
-    bggptConversationList.append(button);
+    row.append(button);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "bggpt-chat-delete";
+    deleteButton.type = "button";
+    deleteButton.textContent = "×";
+    deleteButton.title = "Изтрий разговор";
+    deleteButton.setAttribute(
+      "aria-label",
+      `Изтрий разговор: ${conversation.title || "Нов разговор"}`,
+    );
+    deleteButton.disabled = bggptRequestInProgress;
+    deleteButton.addEventListener("click", async () => {
+      if (
+        !window.confirm(
+          `Да изтрия ли разговора „${conversation.title || "Нов разговор"}“? Това действие е необратимо.`,
+        )
+      ) {
+        return;
+      }
+
+      deleteButton.disabled = true;
+      try {
+        const currentUser = await currentUserPromise;
+        if (!currentUser?.id) {
+          throw new Error("Трябва да влезете в профила си, за да изтриете разговор.");
+        }
+
+        const response = await fetch(
+          `${apiBase}/api/bggpt/chats/${encodeURIComponent(conversation.id)}?userId=${encodeURIComponent(currentUser.id)}`,
+          { method: "DELETE" },
+        );
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Неуспешно изтриване на разговора.");
+        }
+
+        bggptConversations = bggptConversations.filter(
+          (item) => item.id !== conversation.id,
+        );
+        if (activeBggptConversationId === conversation.id) {
+          activeBggptConversationId = null;
+          bggptMessages.replaceChildren();
+          addBggptMessage("assistant", "Как мога да Ви помогна?");
+        }
+        renderBggptConversations();
+      } catch (error) {
+        showBggptConversationListError(error);
+      }
+    });
+    row.append(deleteButton);
+    bggptConversationList.append(row);
   });
+}
+
+function appendBggptInlineMarkdown(parent, text) {
+  const markdownToken = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(markdownToken)) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+
+    const token = match[0];
+    let element;
+    let value;
+    if (token.startsWith("**") || token.startsWith("__")) {
+      element = document.createElement("strong");
+      value = token.slice(2, -2);
+    } else if (token.startsWith("`")) {
+      element = document.createElement("code");
+      value = token.slice(1, -1);
+    } else {
+      element = document.createElement("em");
+      value = token.slice(1, -1);
+    }
+    element.textContent = value;
+    parent.append(element);
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    parent.append(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
+function renderBggptMarkdown(container, markdown) {
+  const fragment = document.createDocumentFragment();
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  let paragraphLines = [];
+  let currentList = null;
+  let codeLines = null;
+
+  const flushParagraph = () => {
+    if (paragraphLines.length === 0) return;
+    const paragraph = document.createElement("p");
+    paragraphLines.forEach((line, index) => {
+      if (index > 0) paragraph.append(document.createElement("br"));
+      appendBggptInlineMarkdown(paragraph, line.trim());
+    });
+    fragment.append(paragraph);
+    paragraphLines = [];
+  };
+
+  const flushList = () => {
+    currentList = null;
+  };
+
+  for (const line of lines) {
+    if (codeLines) {
+      if (/^\s*```/.test(line)) {
+        const pre = document.createElement("pre");
+        const code = document.createElement("code");
+        code.textContent = codeLines.join("\n");
+        pre.append(code);
+        fragment.append(pre);
+        codeLines = null;
+      } else {
+        codeLines.push(line);
+      }
+      continue;
+    }
+
+    if (/^\s*```/.test(line)) {
+      flushParagraph();
+      flushList();
+      codeLines = [];
+      continue;
+    }
+
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const element = document.createElement(
+        `h${Math.min(heading[1].length + 1, 6)}`,
+      );
+      appendBggptInlineMarkdown(element, heading[2].trim());
+      fragment.append(element);
+      continue;
+    }
+
+    const unorderedItem = line.match(/^\s*[-*+]\s+(.+)$/);
+    const orderedItem = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (unorderedItem || orderedItem) {
+      flushParagraph();
+      const listType = unorderedItem ? "ul" : "ol";
+      if (currentList?.tagName.toLowerCase() !== listType) {
+        flushList();
+        currentList = document.createElement(listType);
+        fragment.append(currentList);
+      }
+      const item = document.createElement("li");
+      appendBggptInlineMarkdown(
+        item,
+        (unorderedItem || orderedItem)[1].trim(),
+      );
+      currentList.append(item);
+      continue;
+    }
+
+    flushList();
+    paragraphLines.push(line.trimEnd());
+  }
+
+  flushParagraph();
+  flushList();
+
+  if (codeLines) {
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.textContent = codeLines.join("\n");
+    pre.append(code);
+    fragment.append(pre);
+  }
+
+  container.append(fragment);
 }
 
 function addBggptMessage(role, content) {
   const message = document.createElement("div");
-  message.className =
-    role === "user"
-      ? "agent-message user-message"
-      : "agent-message assistant-message";
-  message.textContent = content;
+  if (role === "user") {
+    message.className = "agent-message user-message";
+    message.textContent = content;
+  } else {
+    message.className = "agent-message assistant-message markdown-message";
+    renderBggptMarkdown(message, content);
+  }
   bggptMessages.append(message);
 }
 
@@ -783,6 +970,13 @@ if (bggptForm && bggptInput && bggptMessages) {
         activeBggptConversationId = result.conversationId;
       }
       addBggptMessage("assistant", result.answer);
+
+      if (typeof result.titleWarning === "string") {
+        const warningMessage = document.createElement("div");
+        warningMessage.className = "agent-message error-message";
+        warningMessage.textContent = result.titleWarning;
+        bggptMessages.append(warningMessage);
+      }
 
       try {
         await loadBggptConversations();
