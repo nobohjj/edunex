@@ -742,16 +742,36 @@ bggptTemplateForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const submitButton = bggptTemplateForm.querySelector('button[type="submit"]');
   if (submitButton) submitButton.disabled = true;
-  setBggptTrainingStatus("Добавяне на шаблона...");
+  setBggptTrainingStatus("Четене на файла...");
   try {
     const currentUser = await currentUserPromise;
     if (!currentUser?.id) throw new Error("Трябва да влезеш в профила си.");
-    const name = document.getElementById("bggpt-template-name")?.value.trim() || "";
-    const content = document.getElementById("bggpt-template-content")?.value.trim() || "";
+    const file = document.getElementById("bggpt-template-file")?.files?.[0];
+    if (!file) throw new Error("Избери файл с примерен документ.");
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (!["docx", "xlsx", "txt", "md", "csv"].includes(extension)) {
+      throw new Error("Качи Word (.docx), Excel (.xlsx) или текстов файл (.txt, .md, .csv).");
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      throw new Error("Файлът може да е най-много 2 MB.");
+    }
+    const bytes = await file.arrayBuffer();
+    const content =
+      extension === "docx"
+        ? await extractBggptDocxText(bytes)
+        : extension === "xlsx"
+          ? await extractBggptXlsxText(bytes)
+          : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!content.trim()) throw new Error("Файлът не съдържа текстов шаблон.");
+    if (content.length > 5000) {
+      throw new Error("Извлеченият текст е над лимита от 5000 знака.");
+    }
+
+    setBggptTrainingStatus("Качване на шаблона...");
     const response = await fetch(`${apiBase}/api/bggpt/agent-templates`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: String(currentUser.id), name, content }),
+      body: JSON.stringify({ userId: String(currentUser.id), name: file.name, content }),
     });
     const result = await response.json();
     if (!response.ok) {
@@ -771,15 +791,298 @@ bggptTemplateForm?.addEventListener("submit", async (event) => {
   }
 });
 
-document.getElementById("bggpt-template-example")?.addEventListener("click", () => {
-  const name = document.getElementById("bggpt-template-name");
-  const content = document.getElementById("bggpt-template-content");
-  if (name) name.value = "Бележка за отсъствие на ученик";
-  if (content) {
-    content.value =
-      "До класния ръководител на {{клас}} от {{име на родител}}.\n\nМоля да извините отсъствието на {{име на дете}} от {{начална дата}} до {{крайна дата}} поради {{причина}}.\n\nДата: {{дата на подаване}}\nПодпис: {{име на родител}}";
+async function extractBggptDocxText(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const minEndOffset = Math.max(0, bytes.length - 65_557);
+  let endRecordOffset = -1;
+  for (let offset = bytes.length - 22; offset >= minEndOffset; offset -= 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) {
+      endRecordOffset = offset;
+      break;
+    }
   }
-  content?.focus();
+  if (endRecordOffset < 0) throw new Error("Файлът не е валиден Word .docx документ.");
+
+  const entryCount = view.getUint16(endRecordOffset + 10, true);
+  let entryOffset = view.getUint32(endRecordOffset + 16, true);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let documentXml = null;
+
+  for (let index = 0; index < entryCount; index += 1) {
+    if (entryOffset + 46 > bytes.length || view.getUint32(entryOffset, true) !== 0x02014b50) {
+      throw new Error("Файлът не съдържа валиден Word документ.");
+    }
+    const compression = view.getUint16(entryOffset + 10, true);
+    const compressedSize = view.getUint32(entryOffset + 20, true);
+    const uncompressedSize = view.getUint32(entryOffset + 24, true);
+    const fileNameLength = view.getUint16(entryOffset + 28, true);
+    const extraLength = view.getUint16(entryOffset + 30, true);
+    const commentLength = view.getUint16(entryOffset + 32, true);
+    const localHeaderOffset = view.getUint32(entryOffset + 42, true);
+    const fileNameStart = entryOffset + 46;
+    const fileName = decoder.decode(bytes.subarray(fileNameStart, fileNameStart + fileNameLength));
+
+    if (fileName === "word/document.xml") {
+      if (uncompressedSize > 1024 * 1024) {
+        throw new Error("Основният текст на Word документа е твърде голям.");
+      }
+      if (
+        localHeaderOffset + 30 > bytes.length ||
+        view.getUint32(localHeaderOffset, true) !== 0x04034b50
+      ) {
+        throw new Error("Word документът е повреден.");
+      }
+      const localNameLength = view.getUint16(localHeaderOffset + 26, true);
+      const localExtraLength = view.getUint16(localHeaderOffset + 28, true);
+      const dataOffset = localHeaderOffset + 30 + localNameLength + localExtraLength;
+      if (dataOffset + compressedSize > bytes.length) {
+        throw new Error("Word документът е непълен или повреден.");
+      }
+      const compressedData = bytes.slice(dataOffset, dataOffset + compressedSize);
+      if (compression === 0) {
+        documentXml = decoder.decode(compressedData);
+      } else if (compression === 8 && typeof DecompressionStream === "function") {
+        const stream = new Blob([compressedData])
+          .stream()
+          .pipeThrough(new DecompressionStream("deflate-raw"));
+        const xmlBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        if (xmlBytes.length > 1024 * 1024 || xmlBytes.length !== uncompressedSize) {
+          throw new Error("Разархивираният Word документ е невалиден.");
+        }
+        documentXml = decoder.decode(xmlBytes);
+      } else {
+        throw new Error("Този тип компресия в Word документа не се поддържа.");
+      }
+      break;
+    }
+
+    entryOffset += 46 + fileNameLength + extraLength + commentLength;
+  }
+
+  if (!documentXml) throw new Error("В Word документа не беше намерен основният текст.");
+  const xml = new DOMParser().parseFromString(documentXml, "application/xml");
+  if (xml.querySelector("parsererror")) throw new Error("Текстът в Word документа е невалиден.");
+  const wordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  return Array.from(xml.getElementsByTagNameNS(wordNamespace, "p"))
+    .map((paragraph) => paragraph.textContent || "")
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function extractBggptXlsxText(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const minEndOffset = Math.max(0, bytes.length - 65_557);
+  let endRecordOffset = -1;
+  for (let offset = bytes.length - 22; offset >= minEndOffset; offset -= 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) {
+      endRecordOffset = offset;
+      break;
+    }
+  }
+  if (endRecordOffset < 0) throw new Error("Файлът не е валидна Excel .xlsx таблица.");
+
+  const entryCount = view.getUint16(endRecordOffset + 10, true);
+  let entryOffset = view.getUint32(endRecordOffset + 16, true);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const xmlFiles = new Map();
+  let totalUncompressedSize = 0;
+
+  for (let index = 0; index < entryCount; index += 1) {
+    if (entryOffset + 46 > bytes.length || view.getUint32(entryOffset, true) !== 0x02014b50) {
+      throw new Error("Файлът не съдържа валидна Excel таблица.");
+    }
+    const compression = view.getUint16(entryOffset + 10, true);
+    const compressedSize = view.getUint32(entryOffset + 20, true);
+    const uncompressedSize = view.getUint32(entryOffset + 24, true);
+    const fileNameLength = view.getUint16(entryOffset + 28, true);
+    const extraLength = view.getUint16(entryOffset + 30, true);
+    const commentLength = view.getUint16(entryOffset + 32, true);
+    const localHeaderOffset = view.getUint32(entryOffset + 42, true);
+    const fileNameStart = entryOffset + 46;
+    const fileName = decoder.decode(bytes.subarray(fileNameStart, fileNameStart + fileNameLength));
+    const isRelevantXml =
+      fileName === "xl/sharedStrings.xml" ||
+      fileName === "xl/workbook.xml" ||
+      fileName === "xl/_rels/workbook.xml.rels" ||
+      /^xl\/worksheets\/sheet\d+\.xml$/.test(fileName);
+
+    if (isRelevantXml) {
+      if (
+        uncompressedSize > 2 * 1024 * 1024 ||
+        totalUncompressedSize + uncompressedSize > 4 * 1024 * 1024
+      ) {
+        throw new Error("Съдържанието на Excel файла е твърде голямо за обработка.");
+      }
+      if (
+        localHeaderOffset + 30 > bytes.length ||
+        view.getUint32(localHeaderOffset, true) !== 0x04034b50
+      ) {
+        throw new Error("Excel файлът е повреден.");
+      }
+      const localNameLength = view.getUint16(localHeaderOffset + 26, true);
+      const localExtraLength = view.getUint16(localHeaderOffset + 28, true);
+      const dataOffset = localHeaderOffset + 30 + localNameLength + localExtraLength;
+      if (dataOffset + compressedSize > bytes.length) {
+        throw new Error("Excel файлът е непълен или повреден.");
+      }
+
+      const compressedData = bytes.slice(dataOffset, dataOffset + compressedSize);
+      let xmlBytes;
+      if (compression === 0) {
+        xmlBytes = compressedData;
+      } else if (compression === 8 && typeof DecompressionStream === "function") {
+        const stream = new Blob([compressedData])
+          .stream()
+          .pipeThrough(new DecompressionStream("deflate-raw"));
+        const reader = stream.getReader();
+        const chunks = [];
+        let decompressedSize = 0;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          decompressedSize += value.byteLength;
+          if (decompressedSize > 2 * 1024 * 1024) {
+            await reader.cancel();
+            throw new Error("XML файлът в Excel таблицата е твърде голям.");
+          }
+          chunks.push(value);
+        }
+        xmlBytes = new Uint8Array(decompressedSize);
+        let chunkOffset = 0;
+        for (const chunk of chunks) {
+          xmlBytes.set(chunk, chunkOffset);
+          chunkOffset += chunk.byteLength;
+        }
+      } else {
+        throw new Error("Този тип компресия в Excel файла не се поддържа.");
+      }
+
+      if (xmlBytes.length !== uncompressedSize) {
+        throw new Error("Excel файлът е непълен или повреден.");
+      }
+      totalUncompressedSize += xmlBytes.length;
+      xmlFiles.set(fileName, decoder.decode(xmlBytes));
+    }
+
+    entryOffset += 46 + fileNameLength + extraLength + commentLength;
+  }
+
+  const worksheetPaths = Array.from(xmlFiles.keys())
+    .filter((path) => /^xl\/worksheets\/sheet\d+\.xml$/.test(path))
+    .sort((left, right) => {
+      const leftNumber = Number(left.match(/sheet(\d+)\.xml$/)?.[1]);
+      const rightNumber = Number(right.match(/sheet(\d+)\.xml$/)?.[1]);
+      return leftNumber - rightNumber;
+    });
+  if (!worksheetPaths.length) throw new Error("В Excel файла не бяха намерени работни листове.");
+
+  const spreadsheetNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const parseXml = (xmlText) => {
+    const xml = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (xml.querySelector("parsererror")) throw new Error("Excel файлът съдържа невалидни данни.");
+    return xml;
+  };
+  const sharedStringsXml = xmlFiles.get("xl/sharedStrings.xml");
+  const sharedStrings = sharedStringsXml
+    ? Array.from(
+        parseXml(sharedStringsXml).getElementsByTagNameNS(spreadsheetNamespace, "si"),
+      ).map((item) => item.textContent || "")
+    : [];
+
+  const worksheetNames = new Map();
+  const workbookXml = xmlFiles.get("xl/workbook.xml");
+  const relationshipsXml = xmlFiles.get("xl/_rels/workbook.xml.rels");
+  if (workbookXml && relationshipsXml) {
+    const workbook = parseXml(workbookXml);
+    const relationships = parseXml(relationshipsXml);
+    const packageRelationshipsNamespace =
+      "http://schemas.openxmlformats.org/package/2006/relationships";
+    const officeRelationshipsNamespace =
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const relationshipTargets = new Map(
+      Array.from(
+        relationships.getElementsByTagNameNS(packageRelationshipsNamespace, "Relationship"),
+      ).map((relationship) => [
+        relationship.getAttribute("Id"),
+        relationship.getAttribute("Target"),
+      ]),
+    );
+    const normalizePath = (path) => {
+      const parts = [];
+      for (const part of path.split("/")) {
+        if (part === "..") parts.pop();
+        else if (part && part !== ".") parts.push(part);
+      }
+      return parts.join("/");
+    };
+
+    Array.from(workbook.getElementsByTagNameNS(spreadsheetNamespace, "sheet")).forEach(
+      (sheet) => {
+        const relationshipId = sheet.getAttributeNS(officeRelationshipsNamespace, "id");
+        const target = relationshipTargets.get(relationshipId);
+        if (!target) return;
+        const path = normalizePath(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
+        worksheetNames.set(path, sheet.getAttribute("name") || `Лист ${worksheetNames.size + 1}`);
+      },
+    );
+  }
+
+  const worksheetTexts = [];
+  for (const [index, path] of worksheetPaths.entries()) {
+    const worksheet = parseXml(xmlFiles.get(path));
+    const rows = Array.from(worksheet.getElementsByTagNameNS(spreadsheetNamespace, "row"));
+    const rowTexts = rows
+      .map((row) => {
+        const values = [];
+        let fallbackColumn = 0;
+        for (const cell of Array.from(row.getElementsByTagNameNS(spreadsheetNamespace, "c"))) {
+          const columnLetters = cell.getAttribute("r")?.match(/^[A-Z]+/i)?.[0];
+          const columnIndex = columnLetters
+            ? Array.from(columnLetters.toUpperCase()).reduce(
+                (value, letter) => value * 26 + letter.charCodeAt(0) - 64,
+                0,
+              ) - 1
+            : fallbackColumn;
+          fallbackColumn = columnIndex + 1;
+
+          const type = cell.getAttribute("t");
+          const rawValue =
+            cell.getElementsByTagNameNS(spreadsheetNamespace, "v")[0]?.textContent || "";
+          let value = rawValue;
+          if (type === "s") value = sharedStrings[Number(rawValue)] ?? rawValue;
+          else if (type === "inlineStr") {
+            value = cell.getElementsByTagNameNS(spreadsheetNamespace, "is")[0]?.textContent || "";
+          } else if (type === "b") value = rawValue === "1" ? "TRUE" : "FALSE";
+
+          values[columnIndex] = value;
+        }
+        while (values.length && !values.at(-1)) values.pop();
+        return values.join(" | ");
+      })
+      .filter(Boolean);
+    if (rowTexts.length) {
+      const sheetName = worksheetNames.get(path) || `Лист ${index + 1}`;
+      worksheetTexts.push(`${sheetName}\n${rowTexts.join("\n")}`);
+    }
+  }
+
+  if (!worksheetTexts.length) throw new Error("Excel таблицата не съдържа текстови данни.");
+  return worksheetTexts.join("\n\n");
+}
+
+document.getElementById("bggpt-template-example")?.addEventListener("click", () => {
+  const example =
+    "До класния ръководител на {{клас}} от {{име на родител}}.\n\nМоля да извините отсъствието на {{име на дете}} от {{начална дата}} до {{крайна дата}} поради {{причина}}.\n\nДата: {{дата на подаване}}\nПодпис: {{име на родител}}";
+  const link = document.createElement("a");
+  const file = new Blob([example], { type: "text/plain;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(file);
+  link.href = objectUrl;
+  link.download = "beleshka-otsastvie.txt";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  setBggptTrainingStatus("Изтегли примерния файл, после го избери от полето за качване.");
 });
 
 function showBggptConversationListError(error) {

@@ -2877,11 +2877,20 @@ export default {
       const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
       const name = typeof body?.name === "string" ? body.name.trim() : "";
       const content = typeof body?.content === "string" ? body.content.trim() : "";
-      if (!userId || !name || !content) {
-        return json({ error: "Попълни потребителя, името и съдържанието на шаблона." }, 400);
+      if (!userId) {
+        return json({ error: "Невалиден потребител." }, 400);
+      }
+      if (!name || !content) {
+        return json({ error: "Избери файл с примерен документ." }, 400);
+      }
+      if (!/\.(docx|xlsx|txt|md|csv)$/i.test(name)) {
+        return json(
+          { error: "Поддържат се Word (.docx), Excel (.xlsx) и текстови файлове (.txt, .md, .csv)." },
+          400,
+        );
       }
       if (name.length > 100 || content.length > 5000) {
-        return json({ error: "Името е ограничено до 100, а съдържанието — до 5000 знака." }, 400);
+        return json({ error: "Името на файла е ограничено до 100, а извлеченият текст — до 5000 знака." }, 400);
       }
 
       try {

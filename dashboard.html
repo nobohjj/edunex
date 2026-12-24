@@ -34,7 +34,7 @@
   <!-- Описание на страницата -->
   <meta name="description" content="Работно пространство на EduNex">
   <!-- Файлът със стиловете. Частта "?v=..." е "номер на версия": когато се смени, браузърът изтегля новия файл вместо стария от кеша -->
-  <link rel="stylesheet" href="styles.css?v=20261224-1149">
+  <link rel="stylesheet" href="styles.css?v=20261224-1204">
 </head>
 
 <!-- Видимата част; class="dashboard-page" включва стиловете само за таблото -->
@@ -300,27 +300,21 @@
               </div>
 
               <form id="bggpt-template-form" class="bggpt-training-form">
-                <label for="bggpt-template-name">Име на шаблона</label>
+                <label for="bggpt-template-file">Качи файл с примерен документ</label>
                 <input
-                  id="bggpt-template-name"
-                  type="text"
-                  maxlength="100"
-                  placeholder="Напр. Бележка за отсъствие"
+                  id="bggpt-template-file"
+                  type="file"
+                  accept=".docx,.xlsx,.txt,.md,.csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/markdown,text/csv"
                   required
                 >
-                <label for="bggpt-template-content">Примерен текст или шаблон</label>
-                <textarea
-                  id="bggpt-template-content"
-                  maxlength="5000"
-                  rows="7"
-                  placeholder="Напр. До класния ръководител на {{клас}}... Моля да извините отсъствието на {{име на дете}} за периода {{период}}."
-                  required
-                ></textarea>
+                <p class="bggpt-template-file-help">
+                  Поддържат се Word (.docx), Excel (.xlsx) и текстови файлове (.txt, .md, .csv). Файлът може да е до 2 MB, а извлеченият текст — до 5000 знака.
+                </p>
                 <div class="bggpt-template-actions">
                   <button class="btn btn-secondary" id="bggpt-template-example" type="button">
-                    Попълни пример за отсъствие
+                    Изтегли примерен .txt шаблон
                   </button>
-                  <button class="btn btn-primary" type="submit">Добави шаблон</button>
+                  <button class="btn btn-primary" type="submit">Качи шаблон</button>
                 </div>
               </form>
             </div>
@@ -952,7 +946,7 @@
   </div>
 
   <!-- Зарежда dashboard.js, който прави таблото да работи. Стои най-накрая, за да е готов целият HTML преди скрипта -->
-  <script src="dashboard.js?v=20261224-1149"></script>
+  <script src="dashboard.js?v=20261224-1204"></script>
 
 </body>
 
