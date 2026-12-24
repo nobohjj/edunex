@@ -780,7 +780,11 @@ bggptTemplateForm?.addEventListener("submit", async (event) => {
     bggptTemplates = [result.template, ...bggptTemplates];
     renderBggptTemplates();
     bggptTemplateForm.reset();
-    setBggptTrainingStatus("Шаблонът е добавен и ще бъде достъпен при следващите заявки.");
+    setBggptTrainingStatus(
+      extension === "docx"
+        ? "Шаблонът е добавен с подравняването и удебеляването от Word. За стар шаблон първо изтрий предишната версия."
+        : "Шаблонът е добавен и ще бъде достъпен при следващите заявки.",
+    );
   } catch (error) {
     setBggptTrainingStatus(
       error instanceof Error ? error.message : "Неуспешно добавяне на шаблона.",
@@ -865,7 +869,31 @@ async function extractBggptDocxText(buffer) {
   if (xml.querySelector("parsererror")) throw new Error("Текстът в Word документа е невалиден.");
   const wordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   return Array.from(xml.getElementsByTagNameNS(wordNamespace, "p"))
-    .map((paragraph) => paragraph.textContent || "")
+    .map((paragraph) => {
+      const alignment = paragraph
+        .getElementsByTagNameNS(wordNamespace, "jc")[0]
+        ?.getAttributeNS(wordNamespace, "val");
+      const runs = Array.from(paragraph.getElementsByTagNameNS(wordNamespace, "r"));
+      const text = runs.length
+        ? runs
+            .map((run) => {
+              const runText = Array.from(
+                run.getElementsByTagNameNS(wordNamespace, "t"),
+              )
+                .map((node) => node.textContent || "")
+                .join("");
+              const isBold = run.getElementsByTagNameNS(wordNamespace, "b").length > 0;
+              return isBold && runText
+                ? `**${runText}**`
+                : runText;
+            })
+            .join("")
+        : paragraph.textContent || "";
+      const normalizedAlignment = ["left", "center", "right", "both"].includes(alignment)
+        ? `[align=${alignment}]`
+        : "";
+      return `${normalizedAlignment}${text}`;
+    })
     .filter(Boolean)
     .join("\n");
 }
@@ -1151,7 +1179,10 @@ function renderBggptConversations() {
         if (activeBggptConversationId === conversation.id) {
           activeBggptConversationId = null;
           bggptMessages.replaceChildren();
-          addBggptMessage("assistant", "Как мога да Ви помогна?");
+          addBggptMessage(
+            "assistant",
+            "Как мога да Ви помогна? Мога да създавам документи като .docx, .pdf или .txt файл.",
+          );
         }
         renderBggptConversations();
       } catch (error) {
@@ -1164,7 +1195,8 @@ function renderBggptConversations() {
 }
 
 function appendBggptInlineMarkdown(parent, text) {
-  const markdownToken = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
+  const markdownToken =
+    /(\[[^\]\n]+\]\(https:\/\/[^)\s]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
   let lastIndex = 0;
 
   for (const match of text.matchAll(markdownToken)) {
@@ -1175,7 +1207,30 @@ function appendBggptInlineMarkdown(parent, text) {
     const token = match[0];
     let element;
     let value;
-    if (token.startsWith("**") || token.startsWith("__")) {
+    const link = token.match(/^\[([^\]\n]+)\]\((https:\/\/[^)\s]+)\)$/);
+    if (link) {
+      let href;
+      try {
+        const parsedUrl = new URL(link[2]);
+        if (
+          parsedUrl.origin === new URL(apiBase).origin &&
+          /^\/api\/bggpt\/documents\/[^/]+\/download$/.test(parsedUrl.pathname)
+        ) {
+          href = parsedUrl.href;
+        }
+      } catch {
+        href = "";
+      }
+      if (href) {
+        element = document.createElement("a");
+        element.href = href;
+        element.rel = "noopener";
+        element.download = "";
+      } else {
+        element = document.createTextNode(link[1]);
+      }
+      value = link[1];
+    } else if (token.startsWith("**") || token.startsWith("__")) {
       element = document.createElement("strong");
       value = token.slice(2, -2);
     } else if (token.startsWith("`")) {
@@ -1185,7 +1240,7 @@ function appendBggptInlineMarkdown(parent, text) {
       element = document.createElement("em");
       value = token.slice(1, -1);
     }
-    element.textContent = value;
+    if (element.nodeType === Node.ELEMENT_NODE) element.textContent = value;
     parent.append(element);
     lastIndex = match.index + token.length;
   }
@@ -1428,7 +1483,10 @@ async function loadBggptPendingActions(conversationId) {
 function resetBggptConversation() {
   activeBggptConversationId = null;
   bggptMessages.replaceChildren();
-  addBggptMessage("assistant", "Как мога да Ви помогна?");
+  addBggptMessage(
+    "assistant",
+    "Как мога да Ви помогна? Мога да създавам документи като .docx, .pdf или .txt файл.",
+  );
   renderBggptConversations();
   bggptInput.focus();
 }

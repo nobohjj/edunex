@@ -3237,6 +3237,12 @@ body.dashboard-page .agent-chat-form input:disabled {
   margin-bottom: 0;
 }
 
+.markdown-message a {
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .markdown-message ul,
 .markdown-message ol {
   margin: 0.5em 0;
