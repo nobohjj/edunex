@@ -1072,19 +1072,6 @@ async function extractBggptXlsxText(buffer) {
   return worksheetTexts.join("\n\n");
 }
 
-document.getElementById("bggpt-template-example")?.addEventListener("click", () => {
-  const example =
-    "До класния ръководител на {{клас}} от {{име на родител}}.\n\nМоля да извините отсъствието на {{име на дете}} от {{начална дата}} до {{крайна дата}} поради {{причина}}.\n\nДата: {{дата на подаване}}\nПодпис: {{име на родител}}";
-  const link = document.createElement("a");
-  const file = new Blob([example], { type: "text/plain;charset=utf-8" });
-  const objectUrl = URL.createObjectURL(file);
-  link.href = objectUrl;
-  link.download = "beleshka-otsastvie.txt";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  setBggptTrainingStatus("Изтегли примерния файл, после го избери от полето за качване.");
-});
-
 function showBggptConversationListError(error) {
   if (!bggptConversationList) return;
   bggptConversationsLoaded = false;
