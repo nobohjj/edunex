@@ -841,6 +841,44 @@ export default {
       return response.text();
     };
 
+    const requestMicrosoftGraphBytes = async (userId, path, init = {}) => {
+      const tokenRecord = await env.DB.prepare(`
+        SELECT access_token, refresh_token, expires_at
+        FROM microsoft_tokens
+        WHERE user_id = ?
+        LIMIT 1
+      `).bind(userId).first();
+
+      if (!tokenRecord) {
+        const error = new Error("Няма свързан Microsoft акаунт.");
+        error.code = "MICROSOFT_ACCOUNT_NOT_CONNECTED";
+        throw error;
+      }
+
+      const accessToken = await getMicrosoftAccessToken(userId, tokenRecord);
+      const response = await fetchMicrosoftGraph(
+        userId,
+        `https://graph.microsoft.com/v1.0${path}`,
+        init,
+        accessToken
+      );
+      if (!response.ok) {
+        const responseText = await response.text();
+        let result = null;
+        try {
+          result = responseText ? JSON.parse(responseText) : null;
+        } catch {
+          result = null;
+        }
+        const error = new Error(
+          result?.error?.message || "Microsoft Graph не успя да преобразува документа."
+        );
+        error.graphStatus = response.status;
+        throw error;
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    };
+
     // Функция „microsoftApiErrorResponse“: превръща всяка грешка от Microsoft Graph в подходящ HTTP отговор към
     // браузъра (с правилен статус и съобщение).
     const microsoftApiErrorResponse = (error, fallbackMessage) => {
@@ -1514,13 +1552,18 @@ export default {
       {
         type: "function",
         function: {
-          name: "create_text_document",
-          description: "Предложи създаване на нов .txt документ в OneDrive (без презаписване на съществуващ файл). Изисква изрично потвърждение.",
+          name: "create_document",
+          description: "Предложи създаване на нов документ в OneDrive като .docx, .pdf или .txt. Ако потребителят не посочи формат, използвай .docx. Изисква изрично потвърждение.",
           parameters: {
             type: "object",
             properties: {
               name: { type: "string", maxLength: 255 },
               content: { type: "string", maxLength: 20000 },
+              format: {
+                type: "string",
+                enum: ["docx", "pdf", "txt"],
+                description: "Формат на документа; по подразбиране docx."
+              },
               parentItemId: { type: "string" }
             },
             required: ["name", "content"],
@@ -1535,13 +1578,15 @@ export default {
       "create_excel_worksheet",
       "create_todo_task",
       "create_calendar_event",
+      "create_document",
       "create_text_document",
       "replace_text_document"
     ]);
 
-    const bggptAgentToolNames = new Set(
-      bggptAgentTools.map((tool) => tool.function.name)
-    );
+    const bggptAgentToolNames = new Set([
+      ...bggptAgentTools.map((tool) => tool.function.name),
+      "create_text_document"
+    ]);
 
     const parseBggptTextToolCalls = (content) => {
       if (typeof content !== "string") return [];
@@ -1652,6 +1697,119 @@ export default {
       return value.trim();
     };
 
+    const createDocxDocumentBytes = (content) => {
+      const escapeXml = (value) =>
+        value
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      const paragraphs = content
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map(
+          (line) =>
+            `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`
+        )
+        .join("");
+      const encoder = new TextEncoder();
+      const files = [
+        [
+          "[Content_Types].xml",
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+            '<Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+            "</Types>"
+        ],
+        [
+          "_rels/.rels",
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+            "</Relationships>"
+        ],
+        [
+          "word/document.xml",
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+            `<w:body>${paragraphs}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>` +
+            "</w:document>"
+        ]
+      ].map(([name, value]) => ({ name: encoder.encode(name), data: encoder.encode(value) }));
+
+      const crc32 = (data) => {
+        let crc = 0xffffffff;
+        for (const byte of data) {
+          crc ^= byte;
+          for (let bit = 0; bit < 8; bit += 1) {
+            crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+          }
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      };
+
+      const localEntries = [];
+      const centralEntries = [];
+      let localOffset = 0;
+      let centralSize = 0;
+
+      for (const file of files) {
+        const checksum = crc32(file.data);
+        const local = new Uint8Array(30 + file.name.length + file.data.length);
+        const localView = new DataView(local.buffer);
+        localView.setUint32(0, 0x04034b50, true);
+        localView.setUint16(4, 20, true);
+        localView.setUint16(6, 0x0800, true);
+        localView.setUint32(14, checksum, true);
+        localView.setUint32(18, file.data.length, true);
+        localView.setUint32(22, file.data.length, true);
+        localView.setUint16(26, file.name.length, true);
+        local.set(file.name, 30);
+        local.set(file.data, 30 + file.name.length);
+        localEntries.push(local);
+
+        const central = new Uint8Array(46 + file.name.length);
+        const centralView = new DataView(central.buffer);
+        centralView.setUint32(0, 0x02014b50, true);
+        centralView.setUint16(4, 20, true);
+        centralView.setUint16(6, 20, true);
+        centralView.setUint16(8, 0x0800, true);
+        centralView.setUint32(16, checksum, true);
+        centralView.setUint32(20, file.data.length, true);
+        centralView.setUint32(24, file.data.length, true);
+        centralView.setUint16(28, file.name.length, true);
+        centralView.setUint32(42, localOffset, true);
+        central.set(file.name, 46);
+        centralEntries.push(central);
+        localOffset += local.length;
+        centralSize += central.length;
+      }
+
+      const endRecord = new Uint8Array(22);
+      const endView = new DataView(endRecord.buffer);
+      endView.setUint32(0, 0x06054b50, true);
+      endView.setUint16(8, files.length, true);
+      endView.setUint16(10, files.length, true);
+      endView.setUint32(12, centralSize, true);
+      endView.setUint32(16, localOffset, true);
+
+      const archive = new Uint8Array(localOffset + centralSize + endRecord.length);
+      let offset = 0;
+      for (const entry of localEntries) {
+        archive.set(entry, offset);
+        offset += entry.length;
+      }
+      for (const entry of centralEntries) {
+        archive.set(entry, offset);
+        offset += entry.length;
+      }
+      archive.set(endRecord, offset);
+      return archive;
+    };
+
     const prepareMicrosoftAgentAction = (toolName, args) => {
       if (!args || typeof args !== "object" || Array.isArray(args)) {
         throw new Error("Невалидни параметри за Microsoft действие.");
@@ -1751,11 +1909,23 @@ export default {
             summary: `Създаване на събитие „${subject}“ от ${startDateTime} до ${endDateTime}${location ? `, място: ${location}` : ""}.${description ? `\nОписание: ${description}` : ""}`
           };
         }
+        case "create_document":
         case "create_text_document": {
-          let name = requireMicrosoftAgentText(args.name, "име на документ", 255);
-          name = name.toLowerCase().endsWith(".txt") ? name : `${name}.txt`;
+          const requestedName = requireMicrosoftAgentText(args.name, "име на документ", 255);
+          const existingExtension = requestedName.match(/\.(docx|pdf|txt)$/i)?.[1]?.toLowerCase();
+          const format =
+            toolName === "create_text_document"
+              ? "txt"
+              : typeof args.format === "string"
+                ? args.format.toLowerCase()
+                : existingExtension || "docx";
+          if (!["docx", "pdf", "txt"].includes(format)) {
+            throw new Error("Поддържаните формати са .docx, .pdf и .txt.");
+          }
+          const baseName = requestedName.replace(/\.(docx|pdf|txt)$/i, "");
+          const name = `${baseName}.${format}`;
           if (/[<>:"/\\|?*]/.test(name) || name.length > 255) {
-            throw new Error("Използвайте име на .txt файл без разделители или забранени знаци.");
+            throw new Error("Използвайте име на документ без разделители или забранени знаци.");
           }
           const content = typeof args.content === "string" ? args.content : null;
           if (
@@ -1768,9 +1938,9 @@ export default {
           const parentItemId =
             typeof args.parentItemId === "string" ? args.parentItemId.trim() : "";
           return {
-            toolName,
-            args: { name, content, parentItemId },
-            summary: `Създаване на нов текстов документ „${name}“${parentItemId ? ` в папка ${parentItemId}` : " в основната папка на OneDrive"}.\nСъдържание:\n${content}`
+            toolName: "create_document",
+            args: { name, content, format, parentItemId },
+            summary: `Създаване на нов ${format.toUpperCase()} документ „${name}“${parentItemId ? ` в папка ${parentItemId}` : " в основната папка на OneDrive"}.\nСъдържание:\n${content}`
           };
         }
         case "replace_text_document": {
@@ -1993,9 +2163,10 @@ export default {
           });
           return { id: event?.id, subject: event?.subject || subject };
         }
+        case "create_document":
         case "create_text_document": {
           const action = prepareMicrosoftAgentAction(toolName, args);
-          const { name, content, parentItemId } = action.args;
+          const { name, content, format, parentItemId } = action.args;
           let folderName = "основната папка на OneDrive";
           if (parentItemId) {
             const parent = await requestMicrosoftGraphApi(
@@ -2010,47 +2181,106 @@ export default {
           const parentPath = parentItemId
             ? `/me/drive/items/${encodeURIComponent(parentItemId)}/children`
             : "/me/drive/root/children";
-          const file = await requestMicrosoftGraphApi(userId, parentPath, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name,
-              file: {},
-              "@microsoft.graph.conflictBehavior": "fail"
-            })
-          });
-          if (typeof file?.id !== "string" || !file.id) {
-            throw new Error("OneDrive не върна идентификатор за новия файл.");
-          }
-          let cleanupFailed = false;
-          try {
-            await requestMicrosoftGraphApi(
-              userId,
-              `/me/drive/items/${encodeURIComponent(file.id)}/content`,
-              {
-                method: "PUT",
-                headers: { "Content-Type": "text/plain; charset=utf-8" },
-                body: content
-              }
-            );
-          } catch (uploadError) {
+          const uploadNewFile = async (fileName, bytes, contentType) => {
+            const createdFile = await requestMicrosoftGraphApi(userId, parentPath, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: fileName,
+                file: {},
+                "@microsoft.graph.conflictBehavior": "fail"
+              })
+            });
+            if (typeof createdFile?.id !== "string" || !createdFile.id) {
+              throw new Error("OneDrive не върна идентификатор за новия файл.");
+            }
             try {
               await requestMicrosoftGraphApi(
                 userId,
-                `/me/drive/items/${encodeURIComponent(file.id)}`,
-                { method: "DELETE" }
+                `/me/drive/items/${encodeURIComponent(createdFile.id)}/content`,
+                {
+                  method: "PUT",
+                  headers: { "Content-Type": contentType },
+                  body: bytes
+                }
               );
-            } catch (cleanupError) {
-              console.error("Could not remove incomplete OneDrive document:", cleanupError);
-              cleanupFailed = true;
+            } catch (uploadError) {
+              let cleanupFailed = false;
+              try {
+                await requestMicrosoftGraphApi(
+                  userId,
+                  `/me/drive/items/${encodeURIComponent(createdFile.id)}`,
+                  { method: "DELETE" }
+                );
+              } catch (cleanupError) {
+                console.error("Could not remove incomplete OneDrive document:", cleanupError);
+                cleanupFailed = true;
+              }
+              if (cleanupFailed) {
+                throw new Error(
+                  `Качването на „${fileName}“ не успя и неуспях да премахна създадения празен файл.`
+                );
+              }
+              throw uploadError;
             }
-            if (cleanupFailed) {
+            return createdFile;
+          };
+
+          const docxBytes = createDocxDocumentBytes(content);
+          let fileBytes = new TextEncoder().encode(content);
+          let contentType = "text/plain; charset=utf-8";
+          if (format === "docx") {
+            fileBytes = docxBytes;
+            contentType =
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+          } else if (format === "pdf") {
+            const tempName = `.bggpt-convert-${crypto.randomUUID()}.docx`;
+            let tempFile = null;
+            let convertedPdf = null;
+            let conversionError = null;
+            try {
+              tempFile = await uploadNewFile(
+                tempName,
+                docxBytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              );
+              convertedPdf = await requestMicrosoftGraphBytes(
+                userId,
+                `/me/drive/items/${encodeURIComponent(tempFile.id)}/content?format=pdf`,
+                { headers: { Accept: "application/pdf" } }
+              );
+            } catch (error) {
+              conversionError = error;
+            }
+            if (tempFile) {
+              try {
+                await requestMicrosoftGraphApi(
+                  userId,
+                  `/me/drive/items/${encodeURIComponent(tempFile.id)}`,
+                  { method: "DELETE" }
+                );
+              } catch (cleanupError) {
+                console.error("Could not remove temporary DOCX conversion file:", cleanupError);
+                throw new Error(
+                  `Не успях да премахна временния Word файл за преобразуване: ${tempName}.`
+                );
+              }
+            }
+            if (conversionError) {
               throw new Error(
-                `Качването на „${name}“ не успя и неуспях да премахна създадения празен файл.`
+                `Microsoft Graph не успя да преобразува документа в PDF: ${conversionError.message}`
               );
             }
-            throw uploadError;
+            if (!convertedPdf?.byteLength) {
+              throw new Error(
+                "Microsoft Graph върна празен PDF документ."
+              );
+            }
+            fileBytes = convertedPdf;
+            contentType = "application/pdf";
           }
+
+          const file = await uploadNewFile(name, fileBytes, contentType);
           return {
             id: file.id,
             name: file.name || name,
@@ -2098,6 +2328,7 @@ export default {
           return `Готово — добавих задачата „${result.title}“ в Microsoft To Do.`;
         case "create_calendar_event":
           return `Готово — създадох събитието „${result.subject}“ в календара.`;
+        case "create_document":
         case "create_text_document":
           return `Готово — създадох „${result.name}“ в OneDrive → ${result.folderName}.${result.webUrl ? ` Линк: ${result.webUrl}` : ""}`;
         case "replace_text_document":
@@ -3402,8 +3633,8 @@ export default {
           "За промяна използвай реалното извикване на наличния инструмент, никога не отпечатвай псевдоизвикване или код в отговора.",
           "Ако си задал уточняващ въпрос и потребителят е предоставил поисканите данни, продължи задачата в същия отговор чрез подходящия инструмент; не спирай до потвърждение, че си разбрал.",
           "Не твърди, че промяна е извършена: приложението изпълнява записващите действия само след отделно потвърждение и връща фактически резултат.",
-          "Когато потребителят не посочи папка за нов .txt файл, избери основната папка на OneDrive и кажи точното местоположение след успех.",
-          "Работата с документи е ограничена до текстови .txt файлове; не представяй това като редактиране на Word .docx файлове.",
+          "За нов документ избери формата, който потребителят е поискал; ако не посочи формат, използвай .docx. Поддържат се .docx, .pdf и .txt.",
+          "Когато потребителят не посочи папка за нов документ, избери основната папка на OneDrive и кажи точното му местоположение след успех.",
           "Ако липсва цел, съдържание, дата или часова зона, задай уточняващ въпрос вместо да гадаеш.",
           "Не опитвай изтриване, изпращане на имейли/съобщения или действия извън наличните инструменти."
         ];
