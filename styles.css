@@ -3038,6 +3038,127 @@ body.dashboard-page .agent-chat-form input:disabled {
   cursor: pointer;
 }
 
+.bggpt-training-panel {
+  margin: 0 0 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.bggpt-training-panel > summary {
+  padding: 16px 20px;
+  color: var(--primary-strong);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bggpt-training-content {
+  display: grid;
+  gap: 18px;
+  padding: 0 20px 20px;
+}
+
+.bggpt-training-content > p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.bggpt-training-form {
+  display: grid;
+  gap: 10px;
+}
+
+.bggpt-training-form label,
+.bggpt-template-section h3 {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.bggpt-training-form input,
+.bggpt-training-form textarea {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+}
+
+.bggpt-training-form textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.bggpt-training-form input:focus,
+.bggpt-training-form textarea:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.bggpt-template-section {
+  display: grid;
+  gap: 12px;
+}
+
+.bggpt-template-section h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.bggpt-template-list {
+  display: grid;
+  gap: 10px;
+}
+
+.bggpt-template-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-soft);
+}
+
+.bggpt-template-item h4,
+.bggpt-template-item p {
+  margin: 0;
+}
+
+.bggpt-template-item p {
+  max-height: 140px;
+  overflow: auto;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bggpt-template-delete {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: #9a3a32;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bggpt-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bggpt-training-status {
+  min-height: 1.2em;
+  color: var(--primary-strong);
+}
+
+.bggpt-training-status.error {
+  color: #9a3a32;
+}
+
 .bggpt-action-card {
   display: grid;
   gap: 10px;

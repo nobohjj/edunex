@@ -544,6 +544,12 @@ document.querySelectorAll(".dashboard-nav-item").forEach((button) => {
 
     if (sectionName === "ai") {
       loadBggptConversations(!bggptConversationsLoaded).catch(showBggptConversationListError);
+      loadBggptAgentTraining().catch((error) =>
+        setBggptTrainingStatus(
+          error instanceof Error ? error.message : "Неуспешно зареждане на настройките.",
+          true,
+        ),
+      );
     }
 
     // При "Начало" - обновява числата (.catch(() => {}) = "ако има грешка, мълчи")
@@ -607,6 +613,174 @@ let activeBggptConversationId = null;
 let bggptConversations = [];
 let bggptConversationsLoaded = false;
 let bggptRequestInProgress = false;
+let bggptTrainingLoaded = false;
+let bggptTemplates = [];
+const bggptRoleForm = document.getElementById("bggpt-role-form");
+const bggptRoleDescription = document.getElementById("bggpt-role-description");
+const bggptTemplateForm = document.getElementById("bggpt-template-form");
+const bggptTemplateList = document.getElementById("bggpt-template-list");
+const bggptTrainingStatus = document.getElementById("bggpt-training-status");
+
+function setBggptTrainingStatus(message, isError = false) {
+  if (!bggptTrainingStatus) return;
+  bggptTrainingStatus.textContent = message;
+  bggptTrainingStatus.classList.toggle("error", isError);
+}
+
+function renderBggptTemplates() {
+  if (!bggptTemplateList) return;
+  bggptTemplateList.replaceChildren();
+  if (bggptTemplates.length === 0) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.className = "bggpt-chat-list-empty";
+    emptyMessage.textContent = "Нямаш добавени шаблони.";
+    bggptTemplateList.append(emptyMessage);
+    return;
+  }
+
+  bggptTemplates.forEach((template) => {
+    const item = document.createElement("article");
+    item.className = "bggpt-template-item";
+
+    const heading = document.createElement("h4");
+    heading.textContent = template.name;
+    item.append(heading);
+
+    const preview = document.createElement("p");
+    preview.textContent = template.content;
+    item.append(preview);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "bggpt-template-delete";
+    deleteButton.textContent = "Изтрий шаблона";
+    deleteButton.addEventListener("click", async () => {
+      deleteButton.disabled = true;
+      setBggptTrainingStatus("Изтриване на шаблона...");
+      try {
+        const currentUser = await currentUserPromise;
+        if (!currentUser?.id) throw new Error("Трябва да влезеш в профила си.");
+        const response = await fetch(
+          `${apiBase}/api/bggpt/agent-templates/${encodeURIComponent(template.id)}?userId=${encodeURIComponent(currentUser.id)}`,
+          { method: "DELETE" },
+        );
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Неуспешно изтриване на шаблона.");
+        }
+        bggptTemplates = bggptTemplates.filter((saved) => saved.id !== template.id);
+        renderBggptTemplates();
+        setBggptTrainingStatus("Шаблонът е изтрит.");
+      } catch (error) {
+        deleteButton.disabled = false;
+        setBggptTrainingStatus(
+          error instanceof Error ? error.message : "Неуспешно изтриване на шаблона.",
+          true,
+        );
+      }
+    });
+    item.append(deleteButton);
+    bggptTemplateList.append(item);
+  });
+}
+
+async function loadBggptAgentTraining(force = false) {
+  if (!force && bggptTrainingLoaded) return;
+  const currentUser = await currentUserPromise;
+  if (!currentUser?.id) {
+    throw new Error("Трябва да влезеш в профила си, за да заредиш настройките на асистента.");
+  }
+  const response = await fetch(
+    `${apiBase}/api/bggpt/agent-settings?userId=${encodeURIComponent(currentUser.id)}`,
+  );
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "Неуспешно зареждане на настройките на асистента.");
+  }
+  if (bggptRoleDescription) {
+    bggptRoleDescription.value = result.profile?.role_description || "";
+  }
+  bggptTemplates = Array.isArray(result.templates) ? result.templates : [];
+  renderBggptTemplates();
+  bggptTrainingLoaded = true;
+  setBggptTrainingStatus("");
+}
+
+bggptRoleForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitButton = bggptRoleForm.querySelector('button[type="submit"]');
+  if (submitButton) submitButton.disabled = true;
+  setBggptTrainingStatus("Запазване на ролята...");
+  try {
+    const currentUser = await currentUserPromise;
+    if (!currentUser?.id) throw new Error("Трябва да влезеш в профила си.");
+    const response = await fetch(`${apiBase}/api/bggpt/agent-settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: String(currentUser.id),
+        roleDescription: bggptRoleDescription?.value || "",
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "Неуспешно запазване на ролята.");
+    }
+    bggptTrainingLoaded = false;
+    setBggptTrainingStatus("Ролята е запазена и ще се използва в следващите отговори.");
+  } catch (error) {
+    setBggptTrainingStatus(
+      error instanceof Error ? error.message : "Неуспешно запазване на ролята.",
+      true,
+    );
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
+});
+
+bggptTemplateForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitButton = bggptTemplateForm.querySelector('button[type="submit"]');
+  if (submitButton) submitButton.disabled = true;
+  setBggptTrainingStatus("Добавяне на шаблона...");
+  try {
+    const currentUser = await currentUserPromise;
+    if (!currentUser?.id) throw new Error("Трябва да влезеш в профила си.");
+    const name = document.getElementById("bggpt-template-name")?.value.trim() || "";
+    const content = document.getElementById("bggpt-template-content")?.value.trim() || "";
+    const response = await fetch(`${apiBase}/api/bggpt/agent-templates`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: String(currentUser.id), name, content }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "Неуспешно добавяне на шаблона.");
+    }
+    bggptTemplates = [result.template, ...bggptTemplates];
+    renderBggptTemplates();
+    bggptTemplateForm.reset();
+    setBggptTrainingStatus("Шаблонът е добавен и ще бъде достъпен при следващите заявки.");
+  } catch (error) {
+    setBggptTrainingStatus(
+      error instanceof Error ? error.message : "Неуспешно добавяне на шаблона.",
+      true,
+    );
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
+});
+
+document.getElementById("bggpt-template-example")?.addEventListener("click", () => {
+  const name = document.getElementById("bggpt-template-name");
+  const content = document.getElementById("bggpt-template-content");
+  if (name) name.value = "Бележка за отсъствие на ученик";
+  if (content) {
+    content.value =
+      "До класния ръководител на {{клас}} от {{име на родител}}.\n\nМоля да извините отсъствието на {{име на дете}} от {{начална дата}} до {{крайна дата}} поради {{причина}}.\n\nДата: {{дата на подаване}}\nПодпис: {{име на родител}}";
+  }
+  content?.focus();
+});
 
 function showBggptConversationListError(error) {
   if (!bggptConversationList) return;
