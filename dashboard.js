@@ -1488,7 +1488,9 @@ async function loadBggptPendingActions(conversationId) {
     throw new Error(result.error || "Неуспешно зареждане на чакащите действия.");
   }
   if (activeBggptConversationId !== conversationId) return;
-  (Array.isArray(result.actions) ? result.actions : []).forEach(addBggptPendingAction);
+  const actions = Array.isArray(result.actions) ? result.actions : [];
+  actions.forEach(addBggptPendingAction);
+  return actions;
 }
 
 function resetBggptConversation() {
@@ -1623,9 +1625,32 @@ if (bggptForm && bggptInput && bggptMessages) {
         activeBggptConversationId = result.conversationId;
       }
       addBggptMessage("assistant", result.answer);
-      (Array.isArray(result.pendingActions) ? result.pendingActions : []).forEach(
-        addBggptPendingAction,
-      );
+      const pendingActions = Array.isArray(result.pendingActions)
+        ? result.pendingActions
+        : [];
+      pendingActions.forEach(addBggptPendingAction);
+
+      if (
+        pendingActions.length === 0 &&
+        result.answer.startsWith("Подготвих промяна в Microsoft 365.") &&
+        typeof result.conversationId === "string"
+      ) {
+        try {
+          const recoveredActions = await loadBggptPendingActions(
+            result.conversationId,
+          );
+          if (recoveredActions.length === 0) {
+            throw new Error("Не бяха намерени чакащи действия.");
+          }
+        } catch (error) {
+          const warningMessage = document.createElement("div");
+          warningMessage.className = "agent-message error-message";
+          warningMessage.textContent = `Действието е подготвено, но прегледът за потвърждение не се зареди: ${
+            error instanceof Error ? error.message : "неизвестна грешка"
+          }`;
+          bggptMessages.append(warningMessage);
+        }
+      }
 
       if (typeof result.titleWarning === "string") {
         const warningMessage = document.createElement("div");

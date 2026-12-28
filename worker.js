@@ -4088,6 +4088,17 @@ export default {
 
           if (pendingActions.length > 0) {
             answer = "Подготвих промяна в Microsoft 365. Прегледайте действието и потвърдете го, ако искате да бъде изпълнено.";
+            const actionPreviews = pendingActions
+              .map(({ summary }, index) => {
+                const preview = (summary || "Microsoft Graph промяна")
+                  .split(/\r?\n/, 1)[0]
+                  .trim();
+                const shortenedPreview =
+                  preview.length > 500 ? `${preview.slice(0, 500)}…` : preview;
+                return `${index + 1}. ${shortenedPreview || "Microsoft Graph промяна"}`;
+              })
+              .join("\n");
+            answer += `\n\nПодготвено действие:\n${actionPreviews}`;
             if (failedMutationActions.length > 0) {
               answer += `\nНякои действия не бяха подготвени: ${failedMutationActions.join("; ")}`;
             }
