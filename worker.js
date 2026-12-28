@@ -2058,7 +2058,7 @@ export default {
       }
     };
 
-    const executeMicrosoftAgentTool = async (userId, toolName, args) => {
+    const executeMicrosoftAgentTool = async (userId, toolName, args, conversationTitle = "") => {
       switch (toolName) {
         case "find_excel_workbooks": {
           const query = requireMicrosoftAgentText(args.query, "търсене", 100);
@@ -2315,6 +2315,35 @@ export default {
             }
             return createdFile;
           };
+          const isNameConflict = (error) =>
+            error?.graphStatus === 409 &&
+            (error.graphCode === "nameAlreadyExists" ||
+              /name already exists|already exists/i.test(error.message || ""));
+          const appendFilenameSuffix = (originalName, suffix) => {
+            const extension = originalName.match(/\.[^.]+$/)?.[0] || "";
+            const baseName = originalName.slice(0, originalName.length - extension.length);
+            const availableLength = Math.max(
+              1,
+              255 - extension.length - suffix.length - 3
+            );
+            return `${Array.from(baseName).slice(0, availableLength).join("")} - ${suffix}${extension}`;
+          };
+          const makeConversationFilename = (originalName) => {
+            const extension = originalName.match(/\.[^.]+$/)?.[0] || "";
+            const baseName = originalName.slice(0, originalName.length - extension.length);
+            let topic = conversationTitle.trim();
+            if (topic && topic.toLocaleLowerCase().startsWith(baseName.toLocaleLowerCase())) {
+              topic = topic.slice(baseName.length).trim();
+            }
+            topic = topic
+              .replace(/^(?:[-–—:]\s*|на\s+|за\s+)/i, "")
+              .replace(/[<>:"/\\|?*]/g, " ")
+              .replace(/\s+/g, " ")
+              .replace(/[. ]+$/g, "")
+              .trim();
+            if (!topic) topic = new Date().toISOString().replace(/[T:.Z]/g, "-").replace(/-+$/, "");
+            return appendFilenameSuffix(baseName + extension, topic);
+          };
 
           const docxBytes = createDocxDocumentBytes(content);
           let fileBytes = new TextEncoder().encode(content);
@@ -2370,7 +2399,25 @@ export default {
             contentType = "application/pdf";
           }
 
-          const file = await uploadNewFile(name, fileBytes, contentType);
+          let file;
+          try {
+            file = await uploadNewFile(name, fileBytes, contentType);
+          } catch (error) {
+            if (!isNameConflict(error)) throw error;
+
+            const contextualName = makeConversationFilename(name);
+            try {
+              file = await uploadNewFile(contextualName, fileBytes, contentType);
+            } catch (contextualError) {
+              if (!isNameConflict(contextualError)) throw contextualError;
+              const timestamp = new Date()
+                .toISOString()
+                .replace(/[T:.Z]/g, "-")
+                .replace(/-+$/, "");
+              const uniqueName = appendFilenameSuffix(contextualName, timestamp);
+              file = await uploadNewFile(uniqueName, fileBytes, contentType);
+            }
+          }
           return {
             id: file.id,
             name: file.name || name,
@@ -3539,7 +3586,26 @@ export default {
 
         let graphResult;
         try {
-          graphResult = await executeMicrosoftAgentTool(userId, action.tool_name, args);
+          let conversationTitle = "";
+          if (
+            action.tool_name === "create_document" ||
+            action.tool_name === "create_text_document"
+          ) {
+            const conversation = await env.DB.prepare(`
+              SELECT title
+              FROM bggpt_conversations
+              WHERE id = ? AND user_id = ?
+              LIMIT 1
+            `).bind(action.conversation_id, userId).first();
+            conversationTitle =
+              typeof conversation?.title === "string" ? conversation.title : "";
+          }
+          graphResult = await executeMicrosoftAgentTool(
+            userId,
+            action.tool_name,
+            args,
+            conversationTitle
+          );
         } catch (error) {
           console.error("Microsoft Graph agent action failed:", error);
           await env.DB.prepare(`
