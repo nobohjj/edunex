@@ -1563,8 +1563,7 @@ export default {
                 type: "string",
                 enum: ["docx", "pdf", "txt"],
                 description: "Формат на документа; по подразбиране docx."
-              },
-              parentItemId: { type: "string" }
+              }
             },
             required: ["name", "content"],
             additionalProperties: false
@@ -2258,18 +2257,29 @@ export default {
           const action = prepareMicrosoftAgentAction(toolName, args);
           const { name, content, format, parentItemId } = action.args;
           let folderName = "основната папка на OneDrive";
+          let resolvedParentItemId = parentItemId;
+          let usedRootFallback = false;
           if (parentItemId) {
-            const parent = await requestMicrosoftGraphApi(
-              userId,
-              `/me/drive/items/${encodeURIComponent(parentItemId)}?$select=id,name,folder`
-            );
-            if (!parent?.folder) {
-              throw new Error("Избраната OneDrive папка не беше намерена.");
+            let parent;
+            try {
+              parent = await requestMicrosoftGraphApi(
+                userId,
+                `/me/drive/items/${encodeURIComponent(parentItemId)}?$select=id,name,folder`
+              );
+            } catch (error) {
+              if (error?.graphStatus !== 404 && error?.graphCode !== "itemNotFound") {
+                throw error;
+              }
+              resolvedParentItemId = "";
+              usedRootFallback = true;
             }
-            folderName = parent.name || "избраната папка";
+            if (parent && !parent.folder) {
+              throw new Error("Избраният елемент в OneDrive не е папка.");
+            }
+            if (parent) folderName = parent.name || "избраната папка";
           }
-          const parentPath = parentItemId
-            ? `/me/drive/items/${encodeURIComponent(parentItemId)}/children`
+          const parentPath = resolvedParentItemId
+            ? `/me/drive/items/${encodeURIComponent(resolvedParentItemId)}/children`
             : "/me/drive/root/children";
           const uploadNewFile = async (fileName, bytes, contentType) => {
             const createdFile = await requestMicrosoftGraphApi(userId, parentPath, {
@@ -2422,6 +2432,7 @@ export default {
             id: file.id,
             name: file.name || name,
             folderName,
+            usedRootFallback,
             webUrl: file.webUrl || ""
           };
         }
@@ -2467,7 +2478,7 @@ export default {
           return `Готово — създадох събитието „${result.subject}“ в календара.`;
         case "create_document":
         case "create_text_document":
-          return `Готово — създадох „${result.name}“ в OneDrive → ${result.folderName}.`;
+          return `Готово — създадох „${result.name}“ в OneDrive → ${result.folderName}.${result.usedRootFallback ? " Посочената папка вече не съществуваше, затова записах документа в основната папка." : ""}`;
         case "replace_text_document":
           return `Готово — обнових съдържанието на текстовия документ „${result.name}“ в OneDrive.`;
         default:
