@@ -1209,13 +1209,20 @@ function appendBggptInlineMarkdown(parent, text) {
     let value;
     const link = token.match(/^\[([^\]\n]+)\]\((https:\/\/[^)\s]+)\)$/);
     if (link) {
-      let href;
+      let href = "";
+      let isDownloadLink = false;
       try {
         const parsedUrl = new URL(link[2]);
-        if (
+        isDownloadLink =
           parsedUrl.origin === new URL(apiBase).origin &&
-          /^\/api\/bggpt\/documents\/[^/]+\/download$/.test(parsedUrl.pathname)
-        ) {
+          /^\/api\/bggpt\/documents\/[^/]+\/download$/.test(parsedUrl.pathname);
+        const hostname = parsedUrl.hostname.toLowerCase();
+        const isOneDriveLink =
+          hostname === "onedrive.live.com" ||
+          hostname === "1drv.ms" ||
+          hostname.endsWith(".sharepoint.com") ||
+          hostname.endsWith(".sharepoint-df.com");
+        if (isDownloadLink || (parsedUrl.protocol === "https:" && isOneDriveLink)) {
           href = parsedUrl.href;
         }
       } catch {
@@ -1224,8 +1231,12 @@ function appendBggptInlineMarkdown(parent, text) {
       if (href) {
         element = document.createElement("a");
         element.href = href;
-        element.rel = "noopener";
-        element.download = "";
+        element.rel = "noopener noreferrer";
+        if (isDownloadLink) {
+          element.download = "";
+        } else {
+          element.target = "_blank";
+        }
       } else {
         element = document.createTextNode(link[1]);
       }

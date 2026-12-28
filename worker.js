@@ -2467,7 +2467,7 @@ export default {
           return `Готово — създадох събитието „${result.subject}“ в календара.`;
         case "create_document":
         case "create_text_document":
-          return `Готово — създадох „${result.name}“ в OneDrive → ${result.folderName}.${result.webUrl ? ` Линк: ${result.webUrl}` : ""}`;
+          return `Готово — създадох „${result.name}“ в OneDrive → ${result.folderName}.`;
         case "replace_text_document":
           return `Готово — обнових съдържанието на текстовия документ „${result.name}“ в OneDrive.`;
         default:
@@ -3629,9 +3629,17 @@ export default {
             ? `${url.origin}/api/bggpt/documents/${encodeURIComponent(graphResult.id)}/download?userId=${encodeURIComponent(userId)}`
             : "";
         const outcome = microsoftAgentActionOutcome(action.tool_name, graphResult);
-        const chatOutcome = downloadUrl
-          ? `${outcome}\n\n[Изтегли документа „${graphResult.name}“](${downloadUrl})`
-          : outcome;
+        const oneDriveLink =
+          typeof graphResult.webUrl === "string" && /^https:\/\//i.test(graphResult.webUrl)
+            ? `[Отвори в OneDrive](${graphResult.webUrl})`
+            : "";
+        const documentLinks = [
+          oneDriveLink,
+          downloadUrl ? `[Изтегли документа](${downloadUrl})` : ""
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const chatOutcome = documentLinks ? `${outcome}\n\n${documentLinks}` : outcome;
         const completedAt = new Date().toISOString();
         try {
           await env.DB.batch([
