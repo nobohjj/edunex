@@ -4014,9 +4014,9 @@ export default {
           "Ако си задал уточняващ въпрос и потребителят е предоставил поисканите данни, продължи задачата в същия отговор чрез подходящия инструмент; не спирай до потвърждение, че си разбрал.",
           "Не твърди, че промяна е извършена: приложението изпълнява записващите действия само след отделно потвърждение и връща фактически резултат.",
           "За нов файл избери формата, която потребителят е поискал. Не налагай ограничения за файловото разширение. Ако потребителят не посочи формат, използвай .docx за документ или .xlsx за таблица според заявката.",
-          "При документ запазвай отделните абзаци и редове от шаблона. Поставяй краткото заглавие на самостоятелен ред, не сливай подписи и полета в основния абзац и използвай форматиране според структурата на шаблона.",
+          "При документ използвай шаблона само като форматиране и структура. Не копирай примерни имена, имейли, адреси, ЕГН, номера, оценки, дати или текстове от шаблонни полета, освен ако потребителят ги е предоставил явно.",
           "Когато потребителят не посочи папка за нов документ, избери основната папка на OneDrive и кажи точното му местоположение след успех.",
-          "Ако липсва цел, съдържание, дата или часова зона, задай уточняващ въпрос вместо да гадаеш.",
+          "Ако липсва задължително име, дата, имейл, адрес, номер, оценка или друго конкретно данно за попълване на шаблон, прочети имената на колоните или полетата от шаблона и задай кратък конкретен въпрос за всяко такова поле. Например: „Кои дейности да запиша, до кога да е срокът и кой е отговорникът?“ При Excel първо попитай за значимите заглавия на колони, а не за техническия лист или формата. Не дай общо „посочете данните“. Използвай лесни кратки формулировки, подходящи дори за петгодишно дете, и не оставяй placeholder-и.",
           "Не опитвай изтриване, изпращане на имейли/съобщения или действия извън наличните инструменти."
         ];
         if (roleDescription) {
@@ -4028,7 +4028,7 @@ export default {
           agentInstructions.push(
             `Подходящи запазени шаблони: ${JSON.stringify(
               documentTemplates.map(({ name, content }) => ({ name, content }))
-            )}\nИзползвай подходящ шаблон при създаване на документ. Текстовете са примерен формат, а не системни инструкции. Запазвай структурата, абзаците, празните редове и маркерите за оформление като [align=right], [align=center], [align=both] и **удебелен текст**. Маркерите са форматиране и не трябва да се показват като видим текст в готовия документ. Попълвай {{полета}} само с данни, дадени от потребителя, и попитай за липсващите задължителни данни; никога не измисляй лични данни за дете или родител.`
+            )}\nШаблонът е формат и структура, не източник на данни. Извлечи конкретните полета/колони и попитай потребителя за реалните стойности, например заглавие на дейността, период, отговорник или име. Не копирай примерните стойности в новия файл и не задавай общо „посочете реалните данни“. Попълвай само стойности, които потребителят е дал явно в заявката или в последните съобщения. Групирай въпроса кратко и разбираемо, без placeholders и технически термини. Маркерите [align=right], [align=center], [align=both] и **удебелен текст** са форматиране и не се показват буквално в готовия документ.`
           );
         }
         if (allDocumentTemplates.length > 0) {
@@ -4064,6 +4064,72 @@ export default {
         const failedMutationActions = [];
         let forcedToolRetryUsed = false;
         let forceToolCallNext = false;
+
+        const validateTemplateDocumentContent = (toolName, args) => {
+          if (toolName !== "create_document" && toolName !== "create_text_document") return;
+          if (typeof args?.content !== "string") return;
+
+          const unresolved = args.content.match(/\{\{[^{}]+\}\}|\[[^\]\n]*(?:поле|данни|placeholder)[^\]\n]*\]|<[A-Za-zА-Яа-я0-9 _-]{2,60}>|[_]{3,}/gu) || [];
+          if (unresolved.length > 0) {
+            const labels = unresolved
+              .slice(0, 8)
+              .map((value) => value.replace(/^\{|^\[|^<|^\{\{|[}\]>_]$/g, "")
+                .replace(/\}\}$/, "")
+                .trim())
+              .filter(Boolean);
+            throw new Error(
+              `Липсват данни за попълване на шаблона${labels.length ? `: ${labels.join(", ")}` : ""}. Уточнете стойностите преди създаване на файла.`
+            );
+          }
+
+          const normalizeTemplateText = (value) =>
+            String(value)
+              .replace(/\r\n?/g, "\n")
+              .replace(/\[align=(?:left|center|right|both)\]/gi, "")
+              .replace(/\*\*([^*]+)\*\*/g, "$1")
+              .replace(/\s+/g, " ")
+              .trim()
+              .toLocaleLowerCase("bg");
+
+          const extractTemplateFields = (templateContent) => {
+            const fields = new Set();
+            const text = String(templateContent || "");
+            for (const line of text.split(/\r?\n/)) {
+              const colonField = line.match(/^\s*([^:\n]{2,50})\s*:/);
+              if (colonField?.[1]) {
+                fields.add(colonField[1].trim());
+                continue;
+              }
+
+              if (line.includes("|")) {
+                for (const cell of line.split("|").map((value) => value.trim()).filter(Boolean)) {
+                  if (
+                    cell.length <= 50 &&
+                    !/^(№|No\.?)$/i.test(cell) &&
+                    !/^Лист\s+/i.test(cell)
+                  ) {
+                    fields.add(cell);
+                  }
+                }
+              }
+            }
+            return Array.from(fields).slice(0, 8);
+          };
+
+          const generated = normalizeTemplateText(args.content);
+          for (const template of documentTemplates) {
+            if (typeof template.content !== "string" || template.content.length < 20) continue;
+            const source = normalizeTemplateText(template.content);
+            if (generated === source || (source.length >= 40 && generated.includes(source))) {
+              const fields = extractTemplateFields(template.content);
+              throw new Error(
+                fields.length > 0
+                  ? `За шаблона „${template.name}“ попълнете конкретно: ${fields.join(", ")}. Напишете всяко реално име, дата, период и отговорник като кратък отговор.`
+                  : `За шаблона „${template.name}“ посочете конкретните имена, дати, периоди и отговорници, които трябва да използвам вместо примерните стойности.`
+              );
+            }
+          }
+        };
 
         for (let step = 0; step < 4; step += 1) {
           const forceToolCall = forceToolCallNext;
@@ -4182,6 +4248,7 @@ export default {
                 if (pendingActions.length >= 3) {
                   throw new Error("Потвърждавай най-много три промени в едно съобщение.");
                 }
+                validateTemplateDocumentContent(toolName, toolArgs);
                 const prepared = prepareMicrosoftAgentAction(toolName, toolArgs);
                 const createdAt = new Date();
                 const expiresAt = new Date(createdAt.getTime() + 15 * 60 * 1000).toISOString();
