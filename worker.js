@@ -3773,6 +3773,28 @@ export default {
       let conversationId = requestedConversationId;
       let previousMessages = [];
 
+      const normalizeBggptHistory = (messages) => {
+        const normalized = [];
+        for (const message of messages) {
+          if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
+          const content = typeof message.content === "string" ? message.content : "";
+          const previous = normalized[normalized.length - 1];
+          if (previous?.role === message.role) {
+            if (content) {
+              previous.content = previous.content
+                ? `${previous.content}\n\n${content}`
+                : content;
+            }
+          } else {
+            normalized.push({ role: message.role, content });
+          }
+        }
+        if (normalized[0]?.role === "assistant") {
+          normalized.shift();
+        }
+        return normalized;
+      };
+
       try {
         if (conversationId) {
           conversation = await env.DB.prepare(`
@@ -3793,7 +3815,7 @@ export default {
             ORDER BY id DESC
             LIMIT 40
           `).bind(conversationId).all();
-          previousMessages = (history.results || []).reverse();
+          previousMessages = normalizeBggptHistory((history.results || []).reverse());
         } else {
           conversationId = crypto.randomUUID();
         }

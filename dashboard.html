@@ -281,19 +281,16 @@
 
             <form id="bggpt-role-form" class="bggpt-training-form">
               <label for="bggpt-role-description">Роля и инструкции</label>
-              <textarea
-                id="bggpt-role-description"
-                maxlength="4000"
-                rows="4"
-                placeholder="Напр. Ти си административен помощник на учител. Пиши официално и задавай уточняващи въпроси за липсващи данни."
-              ></textarea>
+              <textarea id="bggpt-role-description" maxlength="4000" rows="4"
+                placeholder="Напр. Ти си административен помощник на учител. Пиши официално и задавай уточняващи въпроси за липсващи данни."></textarea>
               <button class="btn btn-primary" type="submit">Запази ролята</button>
             </form>
 
             <div class="bggpt-template-section">
               <h3>Примерни документи и шаблони</h3>
               <p class="bggpt-template-limit">
-                Можеш да запазиш до 50 шаблона. При всеки разговор асистентът избира до 5-те най-подходящи, за да не претоварва контекста.
+                Можеш да запазиш до 50 шаблона. При всеки разговор асистентът избира до 5-те най-подходящи, за да не
+                претоварва контекста.
               </p>
               <div id="bggpt-template-list" class="bggpt-template-list" aria-live="polite">
                 Зареждане на шаблоните...
@@ -301,14 +298,13 @@
 
               <form id="bggpt-template-form" class="bggpt-training-form">
                 <label for="bggpt-template-file">Качи файл с примерен документ</label>
-                <input
-                  id="bggpt-template-file"
-                  type="file"
+                <input id="bggpt-template-file" type="file"
                   accept=".docx,.xlsx,.txt,.md,.csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain,text/markdown,text/csv"
-                  required
-                >
+                  required>
                 <p class="bggpt-template-file-help">
-                  Поддържат се Word (.docx), Excel (.xlsx) и текстови файлове (.txt, .md, .csv). При Word шаблон се запазват подравняването и удебеляването. За вече качен шаблон изтрий стария и качи .docx отново. Файлът може да е до 2 MB, а извлеченият текст — до 5000 знака.
+                  Поддържат се Word (.docx), Excel (.xlsx) и текстови файлове (.txt, .md, .csv). При Word шаблон се
+                  запазват подравняването и удебеляването. За вече качен шаблон изтрий стария и качи .docx отново.
+                  Файлът може да е до 2 MB, а извлеченият текст — до 5000 знака.
                 </p>
                 <div class="bggpt-template-actions">
                   <button class="btn btn-primary" type="submit">Качи шаблон</button>
@@ -333,14 +329,15 @@
             <div class="agent-chat-messages" id="bggpt-messages" aria-live="polite">
 
               <div class="agent-message assistant-message">
-                Как мога да Ви помогна? Мога да създавам документи като .docx, .pdf или .txt файл.
+                Как мога да Ви помогна?
               </div>
 
             </div>
 
             <form class="agent-chat-form" id="bggpt-form">
 
-              <input id="bggpt-input" type="text" placeholder="Напишете съобщение..." autocomplete="off" maxlength="4000">
+              <input id="bggpt-input" type="text" placeholder="Напишете съобщение..." autocomplete="off"
+                maxlength="4000">
 
               <button type="submit">
                 Изпрати
