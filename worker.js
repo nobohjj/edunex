@@ -1553,7 +1553,7 @@ export default {
         type: "function",
         function: {
           name: "create_document",
-          description: "Предложи създаване на нов документ в OneDrive като .docx, .pdf или .txt. Ако потребителят не посочи формат, използвай .docx. Изисква изрично потвърждение.",
+          description: "Предложи създаване на нов файл в OneDrive с произволно име и формат. Изисква изрично потвърждение.",
           parameters: {
             type: "object",
             properties: {
@@ -1561,8 +1561,7 @@ export default {
               content: { type: "string", maxLength: 20000 },
               format: {
                 type: "string",
-                enum: ["docx", "pdf", "txt"],
-                description: "Формат на документа; по подразбиране docx."
+                description: "Желано разширение на файла без точка, например docx, pdf, txt, xlsx, csv или друго."
               }
             },
             required: ["name", "content"],
@@ -1899,6 +1898,116 @@ export default {
       return archive;
     };
 
+    const createXlsxDocumentBytes = (content) => {
+      const encoder = new TextEncoder();
+      const escapeXml = (value) =>
+        String(value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+
+      const rows = content.replace(/\r\n?/g, "\n").split("\n").map((line) => {
+        if (line.includes("\t")) return line.split("\t");
+        if (line.includes(";")) return line.split(";");
+        return line.split("|").length > 1 ? line.split("|").map((cell) => cell.trim()) : [line];
+      });
+
+      const sheetRows = rows.map((row, rowIndex) => {
+        const cells = row.map((value, columnIndex) => {
+          const columnName = (() => {
+            let number = columnIndex + 1;
+            let name = "";
+            while (number > 0) {
+              number -= 1;
+              name = String.fromCharCode(65 + (number % 26)) + name;
+              number = Math.floor(number / 26);
+            }
+            return name;
+          })();
+          const trimmed = String(value ?? "").trim();
+          return `<c r="${columnName}${rowIndex + 1}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(trimmed)}</t></is></c>`;
+        }).join("");
+        return `<row r="${rowIndex + 1}">${cells}</row>`;
+      }).join("");
+
+      const files = [
+        ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+        ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+        ["xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+        ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+        ["xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`]
+      ].map(([name, value]) => ({ name: encoder.encode(name), data: encoder.encode(value) }));
+
+      const crc32 = (data) => {
+        let crc = 0xffffffff;
+        for (const byte of data) {
+          crc ^= byte;
+          for (let bit = 0; bit < 8; bit += 1) {
+            crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+          }
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+      };
+      const localEntries = [];
+      const centralEntries = [];
+      let localOffset = 0;
+      let centralSize = 0;
+      for (const file of files) {
+        const checksum = crc32(file.data);
+        const local = new Uint8Array(30 + file.name.length + file.data.length);
+        const localView = new DataView(local.buffer);
+        localView.setUint32(0, 0x04034b50, true);
+        localView.setUint16(4, 20, true);
+        localView.setUint16(6, 0x0800, true);
+        localView.setUint32(14, checksum, true);
+        localView.setUint32(18, file.data.length, true);
+        localView.setUint32(22, file.data.length, true);
+        localView.setUint16(26, file.name.length, true);
+        local.set(file.name, 30);
+        local.set(file.data, 30 + file.name.length);
+        localEntries.push(local);
+
+        const central = new Uint8Array(46 + file.name.length);
+        const centralView = new DataView(central.buffer);
+        centralView.setUint32(0, 0x02014b50, true);
+        centralView.setUint16(4, 20, true);
+        centralView.setUint16(6, 20, true);
+        centralView.setUint16(8, 0x0800, true);
+        centralView.setUint32(16, checksum, true);
+        centralView.setUint32(20, file.data.length, true);
+        centralView.setUint32(24, file.data.length, true);
+        centralView.setUint16(28, file.name.length, true);
+        centralView.setUint32(42, localOffset, true);
+        central.set(file.name, 46);
+        centralEntries.push(central);
+        localOffset += local.length;
+        centralSize += central.length;
+      }
+
+      const endRecord = new Uint8Array(22);
+      const endView = new DataView(endRecord.buffer);
+      endView.setUint32(0, 0x06054b50, true);
+      endView.setUint16(8, files.length, true);
+      endView.setUint16(10, files.length, true);
+      endView.setUint32(12, centralSize, true);
+      endView.setUint32(16, localOffset, true);
+
+      const archive = new Uint8Array(localOffset + centralSize + endRecord.length);
+      let offset = 0;
+      for (const entry of localEntries) {
+        archive.set(entry, offset);
+        offset += entry.length;
+      }
+      for (const entry of centralEntries) {
+        archive.set(entry, offset);
+        offset += entry.length;
+      }
+      archive.set(endRecord, offset);
+      return archive;
+    };
+
     const prepareMicrosoftAgentAction = (toolName, args) => {
       if (!args || typeof args !== "object" || Array.isArray(args)) {
         throw new Error("Невалидни параметри за Microsoft действие.");
@@ -2001,17 +2110,17 @@ export default {
         case "create_document":
         case "create_text_document": {
           const requestedName = requireMicrosoftAgentText(args.name, "име на документ", 255);
-          const existingExtension = requestedName.match(/\.(docx|pdf|txt)$/i)?.[1]?.toLowerCase();
+          const existingExtension = requestedName.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
+          const requestedFormat =
+            typeof args.format === "string" ? args.format.trim().toLowerCase().replace(/^\./, "") : "";
           const format =
             toolName === "create_text_document"
               ? "txt"
-              : typeof args.format === "string"
-                ? args.format.toLowerCase()
-                : existingExtension || "docx";
-          if (!["docx", "pdf", "txt"].includes(format)) {
-            throw new Error("Поддържаните формати са .docx, .pdf и .txt.");
+              : requestedFormat || existingExtension || "docx";
+          if (!/^[a-z0-9]{1,10}$/.test(format)) {
+            throw new Error("Използвайте валидно файлово разширение.");
           }
-          const baseName = requestedName.replace(/\.(docx|pdf|txt)$/i, "");
+          const baseName = requestedName.replace(/\.[^.]+$/, "");
           const name = `${baseName}.${format}`;
           if (/[<>:"/\\|?*]/.test(name) || name.length > 255) {
             throw new Error("Използвайте име на документ без разделители или забранени знаци.");
@@ -2362,6 +2471,10 @@ export default {
             fileBytes = docxBytes;
             contentType =
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+          } else if (format === "xlsx") {
+            fileBytes = createXlsxDocumentBytes(content);
+            contentType =
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
           } else if (format === "pdf") {
             const tempName = `.bggpt-convert-${crypto.randomUUID()}.docx`;
             let tempFile = null;
@@ -3713,14 +3826,16 @@ export default {
           userId,
           `/me/drive/items/${encodeURIComponent(fileId)}?$select=id,name,file`
         );
-        const extension = item?.name?.match(/\.(docx|pdf|txt)$/i)?.[1]?.toLowerCase();
+        const extension = item?.name?.match(/\.([^.]+)$/)?.[1]?.toLowerCase();
         if (!item?.file || !extension) {
           return json({ error: "Документът не беше намерен в OneDrive." }, 404);
         }
         const contentTypes = {
           docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
           pdf: "application/pdf",
-          txt: "text/plain; charset=utf-8"
+          txt: "text/plain; charset=utf-8",
+          xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          csv: "text/csv; charset=utf-8"
         };
         const bytes = await requestMicrosoftGraphBytes(
           userId,
@@ -3733,7 +3848,7 @@ export default {
         return new Response(bytes, {
           headers: {
             ...corsHeaders,
-            "Content-Type": contentTypes[extension],
+            "Content-Type": contentTypes[extension] || "application/octet-stream",
             "Content-Disposition": `attachment; filename*=UTF-8''${encodedFilename}`,
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff"
@@ -3898,7 +4013,7 @@ export default {
           "За промяна използвай реалното извикване на наличния инструмент, никога не отпечатвай псевдоизвикване или код в отговора.",
           "Ако си задал уточняващ въпрос и потребителят е предоставил поисканите данни, продължи задачата в същия отговор чрез подходящия инструмент; не спирай до потвърждение, че си разбрал.",
           "Не твърди, че промяна е извършена: приложението изпълнява записващите действия само след отделно потвърждение и връща фактически резултат.",
-          "За нов документ избери формата, който потребителят е поискал; ако не посочи формат, използвай .docx. Поддържат се .docx, .pdf и .txt.",
+          "За нов файл избери формата, която потребителят е поискал. Не налагай ограничения за файловото разширение. Ако потребителят не посочи формат, използвай .docx за документ или .xlsx за таблица според заявката.",
           "При документ запазвай отделните абзаци и редове от шаблона. Поставяй краткото заглавие на самостоятелен ред, не сливай подписи и полета в основния абзац и използвай форматиране според структурата на шаблона.",
           "Когато потребителят не посочи папка за нов документ, избери основната папка на OneDrive и кажи точното му местоположение след успех.",
           "Ако липсва цел, съдържание, дата или часова зона, задай уточняващ въпрос вместо да гадаеш.",
