@@ -4128,7 +4128,7 @@ export default {
           "При документ използвай шаблона само като форматиране и структура. Не копирай примерни имена, имейли, адреси, ЕГН, номера, оценки, дати или текстове от шаблонни полета, освен ако потребителят ги е предоставил явно. За XLSX винаги връщай полето content като много редове: първият ред са колоните, а всеки следващ ред е една отделна таблична дейност. Не сливай всички редове на един ред с || или в един параграф.",
           "Когато потребителят не посочи папка за нов документ, избери основната папка на OneDrive и кажи точното му местоположение след успех.",
           "Ако липсва задължително име, дата, имейл, адрес, номер, оценка или друго конкретно данно за попълване на шаблон, прочети имената на колоните или полетата от шаблона и задай кратък конкретен въпрос за всяко такова поле. Например: „Кои дейности да запиша, до кога да е срокът и кой е отговорникът?“ При Excel първо попитай за значимите заглавия на колони, а не за техническия лист или формата. Не дай общо „посочете данните“. Използвай лесни кратки формулировки, подходящи дори за петгодишно дете, и не оставяй placeholder-и.",
-          "Не отказвай адаптация на Excel или друг двоичен шаблон с съобщението, че може да се променя само .txt. За копие или адаптация използвай create_document; за редакция на вече съществуващ текстов .txt използвай replace_text_document.",
+          "Не отказвай адаптация на Excel или друг двоичен шаблон с съобщението, че може да се променя само .txt. За копие или адаптация използвай само create_document и не пускай второ write_excel_range или replace_text_document за същия файл. За редакция на вече съществуващ текстов .txt използвай replace_text_document.",
         ];
         if (roleDescription) {
           agentInstructions.push(
@@ -4332,10 +4332,28 @@ export default {
             }
             break;
           }
-          if (toolCalls.length > 5 || toolCallCount + toolCalls.length > 8) {
+          const documentToolNames = new Set(["create_document", "create_text_document"]);
+          const mutationToolNames = new Set(microsoftAgentMutationNames);
+          const deduplicatedToolCalls = [];
+          let selectedDocumentTool = false;
+
+          for (const toolCall of toolCalls) {
+            const toolName = toolCall?.function?.name;
+            if (documentToolNames.has(toolName)) {
+              if (selectedDocumentTool) continue;
+              selectedDocumentTool = true;
+              deduplicatedToolCalls.push(toolCall);
+            } else if (mutationToolNames.has(toolName) && selectedDocumentTool) {
+              continue;
+            } else {
+              deduplicatedToolCalls.push(toolCall);
+            }
+          }
+
+          if (deduplicatedToolCalls.length > 5 || toolCallCount + deduplicatedToolCalls.length > 8) {
             return json({ error: "BgGPT поиска твърде много Microsoft действия наведнъж." }, 502);
           }
-          toolCallCount += toolCalls.length;
+          toolCallCount += deduplicatedToolCalls.length;
           if (step === 3) {
             return json({ error: "BgGPT не завърши обработката на инструментите." }, 502);
           }
@@ -4343,10 +4361,10 @@ export default {
           chatMessages.push({
             role: "assistant",
             content: typeof assistantMessage.content === "string" ? assistantMessage.content : null,
-            tool_calls: toolCalls
+            tool_calls: deduplicatedToolCalls
           });
 
-          for (const toolCall of toolCalls) {
+          for (const toolCall of deduplicatedToolCalls) {
             const toolName = toolCall?.function?.name;
             let toolArgs;
             let toolResult;
