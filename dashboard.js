@@ -2002,7 +2002,7 @@ async function loadTasks() {
     // Успех: показва кутията за свързване...
     if (microsoftConnectControls) microsoftConnectControls.hidden = false;
     // ...и формите за създаване на задачи
-    if (microsoftTodoControls) microsoftTodoControls.hidden = false;
+    if (microsoftTodoControls) microsoftTodoControls.hidden = true;
 
     // Взима списъците (ако не са масив - празен списък)
     const lists = Array.isArray(listsResult.lists) ? listsResult.lists : [];

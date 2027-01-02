@@ -420,7 +420,7 @@
                 </select>
 
                 <!-- Форма за създаване на нов работен лист -->
-                <form class="excel-form" id="excel-create-worksheet-form">
+                <form class="excel-form" id="excel-create-worksheet-form" hidden>
                   <label for="excel-new-worksheet-name">Създай работен лист</label>
                   <div class="excel-action-row">
                     <!-- maxlength="31" - Excel позволява имена до 31 знака; required = задължително поле -->
@@ -454,7 +454,7 @@
               </section>
 
               <!-- Панел "Запиши данни" -->
-              <section class="excel-panel" aria-labelledby="excel-write-heading">
+              <section class="excel-panel" aria-labelledby="excel-write-heading" hidden>
                 <h4 id="excel-write-heading">Запиши данни в лист</h4>
                 <label for="excel-write-address">Начална клетка</label>
                 <!-- value="A1" е предварително написаната стойност -->
@@ -468,7 +468,7 @@
               </section>
 
               <!-- Панел "Изчисти данни" -->
-              <section class="excel-panel" aria-labelledby="excel-clear-heading">
+              <section class="excel-panel" aria-labelledby="excel-clear-heading" hidden>
                 <h4 id="excel-clear-heading">Изчисти данни от лист</h4>
                 <label for="excel-clear-address">Диапазон за изчистване</label>
                 <div class="excel-action-row">
@@ -627,7 +627,7 @@
             <div id="outlook-event-detail" class="m365-detail" hidden></div>
           </div>
           <!-- Мрежа с формата за събитие -->
-          <div class="m365-results-grid outlook-event-results-grid">
+          <div class="m365-results-grid outlook-event-results-grid" hidden>
             <!-- Форма за създаване/редактиране на събитие -->
             <form class="m365-panel" id="outlook-event-form">
               <h4 id="outlook-event-form-title">Създай събитие</h4>
@@ -703,7 +703,7 @@
               <article class="m365-detail" id="outlook-message-detail" hidden></article>
             </section>
             <!-- Панел "Напиши имейл" -->
-            <section class="m365-panel">
+            <section class="m365-panel" hidden>
               <h4>Напиши имейл</h4>
               <form id="outlook-compose-form">
                 <label for="outlook-compose-to">До (имейл адреси, разделени със запетая)</label>
@@ -747,7 +747,7 @@
           <div class="m365-action-row">
             <button class="btn btn-primary" id="teams-list-teams" type="button">Списък с екипи</button>
             <button class="btn btn-secondary" id="teams-list-chats" type="button">Списък с чатове</button>
-            <button class="btn btn-secondary" id="teams-create-meeting" type="button">Създай Teams среща</button>
+            <button class="btn btn-secondary" id="teams-create-meeting" type="button" hidden>Създай Teams среща</button>
           </div>
 
           <p class="m365-status" id="teams-status" role="status" aria-live="polite">Избери действие, за да започнеш.</p>
@@ -786,7 +786,7 @@
           </div>
 
           <!-- Втора двойка панели: съобщения в канал и в чат -->
-          <div class="m365-results-grid">
+          <div class="m365-results-grid" hidden>
             <section class="m365-panel">
               <h4>Съобщения в канала</h4>
               <ul class="m365-results" id="teams-channel-messages-list">
@@ -861,34 +861,7 @@
               <!-- Подробности за избран файл; скрити докато не се избере -->
               <article class="m365-detail" id="onedrive-item-detail" hidden></article>
 
-              <!-- Качване на файл -->
-              <label for="onedrive-upload-file">Качи файл</label>
-              <div class="file-picker">
-                <input class="file-picker-input sr-only" id="onedrive-upload-file" type="file">
-                <label class="btn btn-secondary file-picker-button" for="onedrive-upload-file">Избери файл</label>
-                <span class="file-picker-name">Няма избран файл</span>
-              </div>
-              <button class="btn btn-primary" id="onedrive-upload" type="button">Качи</button>
-
-              <!-- Създаване на папка -->
-              <label for="onedrive-folder-name">Нова папка</label>
-              <div class="m365-action-row">
-                <input id="onedrive-folder-name" type="text" maxlength="255" placeholder="Име на папката">
-                <button class="btn btn-secondary" id="onedrive-create-folder" type="button">Създай папка</button>
-              </div>
-
-              <!-- Създаване на текстов файл -->
-              <label for="onedrive-text-name">Нов текстов файл</label>
-              <input id="onedrive-text-name" type="text" maxlength="255" placeholder="Например: бележки.txt">
-              <textarea id="onedrive-text-content" rows="5" placeholder="Съдържание на файла"></textarea>
-              <button class="btn btn-secondary" id="onedrive-create-text-file" type="button">Създай файл</button>
-
-              <!-- Преименуване -->
-              <label for="onedrive-new-name">Преименуване</label>
-              <div class="m365-action-row">
-                <input id="onedrive-new-name" type="text" maxlength="255" placeholder="Ново име">
-                <button class="btn btn-secondary" id="onedrive-rename" type="button" disabled>Преименувай</button>
-              </div>
+              <!-- Качване, създаване и преименуване са скрити: поддържан е само преглед и изтриване. -->
 
               <!-- Изтегляне и изтриване на избрания елемент -->
               <div class="m365-action-row">
