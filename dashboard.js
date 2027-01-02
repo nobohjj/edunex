@@ -1424,7 +1424,8 @@ function addBggptPendingAction(action) {
 
     const normalized = actionArgs.content
       .replace(/\r\n?/g, "\n")
-      .replace(/\s*\|\s*\|\s*/g, "\n")
+      .replace(/[\n\r\t ]*\|\|[\n\r\t ]*/g, "\n")
+      .replace(/[\n\r\t ]*\|\s*\|[\n\r\t ]*/g, "\n")
       .replace(/\n{2,}/g, "\n")
       .trim();
     const rows = normalized
