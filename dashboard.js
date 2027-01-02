@@ -1422,23 +1422,71 @@ function addBggptPendingAction(action) {
     heading.textContent = `Нов XLSX файл: ${actionArgs.name || "Таблица.xlsx"}`;
     card.append(heading);
 
-    const normalized = actionArgs.content
-      .replace(/\r\n?/g, "\n")
-      .replace(/[\n\r\t ]*\|\|[\n\r\t ]*/g, "\n")
-      .replace(/[\n\r\t ]*\|\s*\|[\n\r\t ]*/g, "\n")
-      .replace(/\n{2,}/g, "\n")
-      .trim();
-    const rows = normalized
-      .split("\n")
-      .map((line) => {
+    const parseXlsxPreviewRows = (content) => {
+      const lines = content
+        .replace(/\r\n?/g, "\n")
+        .replace(/\s*\|\|\s*/g, "\n")
+        .replace(/\s*\|\s*\|\s*/g, "\n")
+        .replace(/\n{2,}/g, "\n")
+        .trim()
+        .split("\n")
+        .filter((line) => line.trim());
+
+      const parsedLines = lines.map((line) => {
         if (line.includes("|")) {
           return line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "");
         }
-        if (line.includes("\t")) return line.split("\t").map((cell) => cell.trim());
-        if (line.includes(";")) return line.split(";").map((cell) => cell.trim());
+        if (line.includes("\t")) return line.split("\t").map((cell) => cell.trim()).filter((cell) => cell !== "");
+        if (line.includes(";")) return line.split(";").map((cell) => cell.trim()).filter((cell) => cell !== "");
         return [line.trim()].filter(Boolean);
-      })
-      .filter((row) => row.length > 0);
+      }).filter((row) => row.length > 0);
+
+      if (parsedLines.length === 0) return [];
+      const headerCount = parsedLines[0].length;
+
+      const rows = [parsedLines[0]];
+      for (let index = 1; index < parsedLines.length; index += 1) {
+        const row = parsedLines[index];
+        if (row.length === headerCount) {
+          rows.push(row);
+        } else if (row.length > headerCount) {
+          for (let offset = 0; offset < row.length; offset += headerCount) {
+            const chunk = row.slice(offset, offset + headerCount);
+            if (chunk.length === headerCount) rows.push(chunk);
+          }
+        }
+      }
+
+      const combined = parsedLines.length === 1 && parsedLines[0].length > headerCount
+        ? parsedLines[0]
+        : [];
+      if (combined.length > headerCount) {
+        rows.splice(1);
+        for (let offset = 0; offset < combined.length; offset += headerCount) {
+          const chunk = combined.slice(offset, offset + headerCount);
+          if (chunk.length === headerCount) rows.push(chunk);
+        }
+      }
+
+      return rows;
+    };
+    const rows = parseXlsxPreviewRows(actionArgs.content);
+
+    if (rows.length === 1 && rows[0].length > 1) {
+      const numericStart = rows[0].findIndex((value, index) =>
+        index > 0 && /^\d+(?:[.,]\d+)?$/.test(String(value).trim())
+      );
+      if (numericStart > 0 && rows[0].length - numericStart >= numericStart) {
+        const headerCount = numericStart;
+        const tokens = rows[0];
+        const splitRows = [tokens.slice(0, headerCount)];
+        for (let offset = headerCount; offset < tokens.length; offset += headerCount) {
+          const chunk = tokens.slice(offset, offset + headerCount);
+          if (chunk.length === headerCount) splitRows.push(chunk);
+        }
+        rows.splice(0, rows.length, ...splitRows);
+      }
+    }
 
     if (rows.length > 0) {
       const tableWrap = document.createElement("div");

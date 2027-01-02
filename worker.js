@@ -1908,19 +1908,57 @@ export default {
           .replace(/"/g, "&quot;")
           .replace(/'/g, "&apos;");
 
-      const normalizedContent = content
-        .replace(/\r\n?/g, "\n")
-        .replace(/[\n\r\t ]*\|\|[\n\r\t ]*/g, "\n")
-        .replace(/[\n\r\t ]*\|\s*\|[\n\r\t ]*/g, "\n")
-        .replace(/\n{2,}/g, "\n")
-        .trim();
-      const rows = normalizedContent.split("\n").map((line) => {
-        if (line.includes("\t")) return line.split("\t").map((cell) => cell.trim());
-        if (line.includes(";")) return line.split(";").map((cell) => cell.trim());
-        return line.split("|").length > 1
-          ? line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "")
-          : [line];
-      }).filter((row) => row.length > 0);
+      const parseXlsxRows = (value) => {
+        const lines = value
+          .replace(/\r\n?/g, "\n")
+          .replace(/\s*\|\|\s*/g, "\n")
+          .replace(/\s*\|\s*\|\s*/g, "\n")
+          .replace(/\n{2,}/g, "\n")
+          .trim()
+          .split("\n")
+          .filter((line) => line.trim());
+
+        const parsedLines = lines.map((line) => {
+          if (line.includes("\t")) return line.split("\t").map((cell) => cell.trim()).filter((cell) => cell !== "");
+          if (line.includes(";")) return line.split(";").map((cell) => cell.trim()).filter((cell) => cell !== "");
+          return line.includes("|")
+            ? line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "")
+            : [line.trim()].filter(Boolean);
+        }).filter((row) => row.length > 0);
+
+        if (parsedLines.length === 0) return [];
+        if (parsedLines.length === 1) {
+          const tokens = parsedLines[0];
+          const numericStart = tokens.findIndex((value, index) =>
+            index > 0 && /^\d+(?:[.,]\d+)?$/.test(String(value).trim())
+          );
+          if (numericStart > 0 && tokens.length - numericStart >= numericStart) {
+            const headerCount = numericStart;
+            const result = [tokens.slice(0, headerCount)];
+            for (let offset = headerCount; offset < tokens.length; offset += headerCount) {
+              const chunk = tokens.slice(offset, offset + headerCount);
+              if (chunk.length === headerCount) result.push(chunk);
+            }
+            return result;
+          }
+        }
+
+        const headerCount = parsedLines[0].length;
+        const result = [parsedLines[0]];
+        for (let index = 1; index < parsedLines.length; index += 1) {
+          const row = parsedLines[index];
+          if (row.length === headerCount) {
+            result.push(row);
+          } else if (row.length > headerCount) {
+            for (let offset = 0; offset < row.length; offset += headerCount) {
+              const chunk = row.slice(offset, offset + headerCount);
+              if (chunk.length === headerCount) result.push(chunk);
+            }
+          }
+        }
+        return result;
+      };
+      const rows = parseXlsxRows(content);
 
       const sheetRows = rows.map((row, rowIndex) => {
         const cells = row.map((value, columnIndex) => {
