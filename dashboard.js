@@ -1372,6 +1372,24 @@ function addBggptMessage(role, content) {
   bggptMessages.append(message);
 }
 
+function addBggptDownloadAttachment(downloadUrl, fileName) {
+  if (!downloadUrl) return;
+
+  const attachment = document.createElement("div");
+  attachment.className = "bggpt-download-attachment";
+
+  const name = document.createElement("strong");
+  name.textContent = fileName || "Генериран документ";
+
+  const download = document.createElement("a");
+  download.href = downloadUrl;
+  download.download = "";
+  download.textContent = "Изтегли";
+
+  attachment.append(name, download);
+  bggptMessages.append(attachment);
+}
+
 function addBggptPendingAction(action) {
   if (!action?.id || !bggptMessages) return;
   const alreadyRendered = Array.from(
@@ -1454,6 +1472,9 @@ function addBggptPendingAction(action) {
         activeBggptConversationId === action.conversation_id
       ) {
         addBggptMessage("assistant", result.answer);
+        if (decision === "confirm" && typeof result.downloadUrl === "string") {
+          addBggptDownloadAttachment(result.downloadUrl, result.downloadName);
+        }
       }
       if (decision === "confirm" || decision === "reject") {
         loadBggptConversations().catch(showBggptConversationListError);

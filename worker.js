@@ -3677,7 +3677,15 @@ export default {
           );
         }
 
-        return json({ status: "completed", answer: chatOutcome, downloadUrl });
+        return json({
+          status: "completed",
+          answer: chatOutcome,
+          downloadUrl,
+          downloadName:
+            action.tool_name === "create_document" || action.tool_name === "create_text_document"
+              ? graphResult.name || ""
+              : ""
+        });
       } catch (error) {
         console.error(error);
         return json({ error: "Неуспешна обработка на Microsoft Graph действието." }, 500);

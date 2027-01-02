@@ -3243,6 +3243,35 @@ body.dashboard-page .agent-chat-form input:disabled {
   text-decoration: underline;
 }
 
+.bggpt-download-attachment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 520px;
+  margin: 6px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.bggpt-download-attachment strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bggpt-download-attachment a {
+  flex: 0 0 auto;
+  color: white;
+  background: var(--primary);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
 .markdown-message ul,
 .markdown-message ol {
   margin: 0.5em 0;
