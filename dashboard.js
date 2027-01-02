@@ -1405,9 +1405,64 @@ function addBggptPendingAction(action) {
   title.textContent = "Потвърждение за Microsoft 365";
   card.append(title);
 
+  let actionArgs = null;
+  try {
+    actionArgs = JSON.parse(action.arguments_json || action.argumentsJson || "{}");
+  } catch {
+    actionArgs = null;
+  }
+
   const summary = document.createElement("p");
   summary.textContent = action.summary || "Microsoft Graph промяна";
-  card.append(summary);
+
+  if (actionArgs?.format === "xlsx" && typeof actionArgs.content === "string") {
+    summary.hidden = true;
+
+    const heading = document.createElement("strong");
+    heading.textContent = `Нов XLSX файл: ${actionArgs.name || "Таблица.xlsx"}`;
+    card.append(heading);
+
+    const normalized = actionArgs.content
+      .replace(/\r\n?/g, "\n")
+      .replace(/\s*\|\s*\|\s*/g, "\n")
+      .replace(/\n{2,}/g, "\n")
+      .trim();
+    const rows = normalized
+      .split("\n")
+      .map((line) => {
+        if (line.includes("|")) {
+          return line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "");
+        }
+        if (line.includes("\t")) return line.split("\t").map((cell) => cell.trim());
+        if (line.includes(";")) return line.split(";").map((cell) => cell.trim());
+        return [line.trim()].filter(Boolean);
+      })
+      .filter((row) => row.length > 0);
+
+    if (rows.length > 0) {
+      const tableWrap = document.createElement("div");
+      tableWrap.className = "bggpt-action-table-wrap";
+      const table = document.createElement("table");
+      table.className = "bggpt-action-table";
+
+      rows.forEach((row, rowIndex) => {
+        const tableRow = document.createElement("tr");
+        row.forEach((value) => {
+          const cell = document.createElement(rowIndex === 0 ? "th" : "td");
+          cell.textContent = value;
+          tableRow.append(cell);
+        });
+        table.append(tableRow);
+      });
+
+      tableWrap.append(table);
+      card.append(tableWrap);
+    } else {
+      card.append(summary);
+    }
+  } else {
+    card.append(summary);
+  }
 
   if (action.expires_at) {
     const expires = document.createElement("small");

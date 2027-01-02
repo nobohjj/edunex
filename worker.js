@@ -1908,11 +1908,18 @@ export default {
           .replace(/"/g, "&quot;")
           .replace(/'/g, "&apos;");
 
-      const rows = content.replace(/\r\n?/g, "\n").split("\n").map((line) => {
-        if (line.includes("\t")) return line.split("\t");
-        if (line.includes(";")) return line.split(";");
-        return line.split("|").length > 1 ? line.split("|").map((cell) => cell.trim()) : [line];
-      });
+      const normalizedContent = content
+        .replace(/\r\n?/g, "\n")
+        .replace(/\s*\|\s*\|\s*/g, "\n")
+        .replace(/\n{2,}/g, "\n")
+        .trim();
+      const rows = normalizedContent.split("\n").map((line) => {
+        if (line.includes("\t")) return line.split("\t").map((cell) => cell.trim());
+        if (line.includes(";")) return line.split(";").map((cell) => cell.trim());
+        return line.split("|").length > 1
+          ? line.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "")
+          : [line];
+      }).filter((row) => row.length > 0);
 
       const sheetRows = rows.map((row, rowIndex) => {
         const cells = row.map((value, columnIndex) => {
@@ -2135,10 +2142,18 @@ export default {
           }
           const parentItemId =
             typeof args.parentItemId === "string" ? args.parentItemId.trim() : "";
+          const rowCount = content.replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim()).length;
+          const columnCount = content
+            .split(/\r?\n/)[0]
+            .split(format === "xlsx" ? /[|\t;]/ : /\n/)
+            .filter((cell) => cell.trim()).length;
+          const preview = format === "xlsx"
+            ? `Таблица: ${rowCount} реда × ${columnCount} колони.`
+            : "Ще бъде създаден нов документ.";
           return {
             toolName: "create_document",
             args: { name, content, format, parentItemId },
-            summary: `Създаване на нов ${format.toUpperCase()} документ „${name}“${parentItemId ? ` в папка ${parentItemId}` : " в основната папка на OneDrive"}.\nСъдържание:\n${content}`
+            summary: `Създаване на нов ${format.toUpperCase()} файл\nИме: ${name}\nМестоположение: ${parentItemId ? `папка ${parentItemId}` : "основна папка на OneDrive"}\n${preview}`
           };
         }
         case "replace_text_document": {
@@ -2154,10 +2169,15 @@ export default {
             throw new Error("Съдържанието трябва да е до 20 000 знака и 80 KB.");
           }
           if (existingExtension !== "txt") {
+            const format = existingExtension || "docx";
+            const rowCount = content.replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim()).length;
+            const preview = format === "xlsx"
+              ? `Таблица: ${rowCount} реда.`
+              : "Ще бъде създадено адаптирано копие.";
             return {
               toolName: "create_document",
-              args: { name, content, format: existingExtension || "docx", parentItemId: "" },
-              summary: `Създаване на адаптирано копие „${name}“ във OneDrive.\nСъдържание:\n${content}`
+              args: { name, content, format, parentItemId: "" },
+              summary: `Създаване на адаптирано копие\nФормат: ${format.toUpperCase()}\nИме: ${name}\nМестоположение: основна папка на OneDrive\n${preview}`
             };
           }
           if (/[<>:"/\\|?*]/.test(name)) {
@@ -2166,7 +2186,7 @@ export default {
           return {
             toolName,
             args: { fileId, name, content },
-            summary: `Замяна на цялото съдържание на текстовия документ „${name}“.\nНово съдържание:\n${content}`
+            summary: `Замяна на текстовия документ\nИме: ${name}\nЩе бъде заменено цялото му съдържание с новия текст.`
           };
         }
         default:
@@ -3600,13 +3620,18 @@ export default {
             AND status = 'pending' AND expires_at <= ?
         `).bind(userId, conversationId, now).run();
         const result = await env.DB.prepare(`
-          SELECT id, conversation_id, summary, expires_at
+          SELECT id, conversation_id, summary, arguments_json, expires_at
           FROM bggpt_pending_actions
           WHERE user_id = ? AND conversation_id = ?
             AND status = 'pending' AND expires_at > ?
           ORDER BY created_at ASC
         `).bind(userId, conversationId, now).all();
-        return json({ actions: result.results || [] });
+        return json({
+          actions: (result.results || []).map((action) => ({
+            ...action,
+            arguments_json: action.arguments_json
+          }))
+        });
       } catch (error) {
         console.error(error);
         return json({ error: "Неуспешно зареждане на чакащите действия." }, 500);
@@ -4467,11 +4492,12 @@ export default {
         return json({
           conversationId,
           answer,
-          pendingActions: pendingActions.map(({ id, conversationId: pendingConversationId, summary, expiresAt }) => ({
-            id,
-            conversation_id: pendingConversationId,
-            summary,
-            expires_at: expiresAt
+          pendingActions: pendingActions.map((action) => ({
+            id: action.id,
+            conversation_id: action.conversationId,
+            summary: action.summary,
+            arguments_json: action.argumentsJson,
+            expires_at: action.expiresAt
           })),
           ...(titleWarning
             ? {
