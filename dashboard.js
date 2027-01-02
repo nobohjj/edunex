@@ -1415,18 +1415,55 @@ function addBggptPendingAction(action) {
   const summary = document.createElement("p");
   summary.textContent = action.summary || "Microsoft Graph промяна";
 
-  if (actionArgs?.format === "xlsx" && typeof actionArgs.content === "string") {
+  const isXlsxAction =
+    (typeof actionArgs?.content === "string" || typeof action.summary === "string") &&
+    (
+      action.tool_name === "create_document" ||
+      action.tool_name === "create_text_document" ||
+      action.tool_name === "write_excel_range" ||
+      actionArgs.format === "xlsx" ||
+      /\.xlsx$/i.test(actionArgs.name || "")
+    );
+
+  if (isXlsxAction) {
     summary.hidden = true;
 
     const heading = document.createElement("strong");
-    heading.textContent = `Нов XLSX файл: ${actionArgs.name || "Таблица.xlsx"}`;
+    heading.textContent = action.tool_name === "write_excel_range"
+      ? `Excel таблица: ${actionArgs.address || "избрана зона"}`
+      : `Нов XLSX файл: ${actionArgs.name || "Таблица.xlsx"}`;
     card.append(heading);
 
     const parseXlsxPreviewRows = (content) => {
-      const lines = content
+      if (typeof content !== "string") return [];
+
+      try {
+        const parsedJson = JSON.parse(content);
+        if (Array.isArray(parsedJson) && parsedJson.every((row) => Array.isArray(row))) {
+          return parsedJson.map((row) => row.map((value) => String(value ?? "").trim()));
+        }
+      } catch {
+        // Продължава с текстовия Excel формат по-долу.
+      }
+
+      const jsonArrayMatch = content.match(/\[(?:\s*\[[\s\S]*?\]\s*)(?:,\s*\[[\s\S]*?\]\s*)*\]/);
+      if (jsonArrayMatch) {
+        try {
+          const parsedJson = JSON.parse(jsonArrayMatch[0]);
+          if (Array.isArray(parsedJson) && parsedJson.every((row) => Array.isArray(row))) {
+            return parsedJson.map((row) => row.map((value) => String(value ?? "").trim()));
+          }
+        } catch {
+          // Продължава с текстовия Excel формат по-долу.
+        }
+      }
+
+      const normalizedSummaryContent = content
+        .replace(/^.*Съдържание:\s*/s, "")
+        .replace(/^.*Нови стойности:\s*/s, "")
+
+      const lines = normalizedSummaryContent
         .replace(/\r\n?/g, "\n")
-        .replace(/\s*\|\|\s*/g, "\n")
-        .replace(/\s*\|\s*\|\s*/g, "\n")
         .replace(/\n{2,}/g, "\n")
         .trim()
         .split("\n")
@@ -1442,8 +1479,24 @@ function addBggptPendingAction(action) {
       }).filter((row) => row.length > 0);
 
       if (parsedLines.length === 0) return [];
-      const headerCount = parsedLines[0].length;
 
+      if (parsedLines.length === 1) {
+        const tokens = parsedLines[0];
+        const numericStart = tokens.findIndex((value, index) =>
+          index > 0 && /^\d+(?:[.,]\d+)?$/.test(String(value).trim())
+        );
+        if (numericStart > 0 && tokens.length - numericStart >= numericStart) {
+          const headerCount = numericStart;
+          const rows = [tokens.slice(0, headerCount)];
+          for (let offset = headerCount; offset < tokens.length; offset += headerCount) {
+            const chunk = tokens.slice(offset, offset + headerCount);
+            if (chunk.length === headerCount) rows.push(chunk);
+          }
+          return rows;
+        }
+      }
+
+      const headerCount = parsedLines[0].length;
       const rows = [parsedLines[0]];
       for (let index = 1; index < parsedLines.length; index += 1) {
         const row = parsedLines[index];
@@ -1457,20 +1510,13 @@ function addBggptPendingAction(action) {
         }
       }
 
-      const combined = parsedLines.length === 1 && parsedLines[0].length > headerCount
-        ? parsedLines[0]
-        : [];
-      if (combined.length > headerCount) {
-        rows.splice(1);
-        for (let offset = 0; offset < combined.length; offset += headerCount) {
-          const chunk = combined.slice(offset, offset + headerCount);
-          if (chunk.length === headerCount) rows.push(chunk);
-        }
-      }
-
       return rows;
     };
-    const rows = parseXlsxPreviewRows(actionArgs.content);
+    const rows = parseXlsxPreviewRows(
+      typeof actionArgs?.content === "string"
+        ? actionArgs.content
+        : action.summary
+    );
 
     if (rows.length === 1 && rows[0].length > 1) {
       const numericStart = rows[0].findIndex((value, index) =>
