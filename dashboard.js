@@ -876,18 +876,18 @@ async function extractBggptDocxText(buffer) {
       const runs = Array.from(paragraph.getElementsByTagNameNS(wordNamespace, "r"));
       const text = runs.length
         ? runs
-            .map((run) => {
-              const runText = Array.from(
-                run.getElementsByTagNameNS(wordNamespace, "t"),
-              )
-                .map((node) => node.textContent || "")
-                .join("");
-              const isBold = run.getElementsByTagNameNS(wordNamespace, "b").length > 0;
-              return isBold && runText
-                ? `**${runText}**`
-                : runText;
-            })
-            .join("")
+          .map((run) => {
+            const runText = Array.from(
+              run.getElementsByTagNameNS(wordNamespace, "t"),
+            )
+              .map((node) => node.textContent || "")
+              .join("");
+            const isBold = run.getElementsByTagNameNS(wordNamespace, "b").length > 0;
+            return isBold && runText
+              ? `**${runText}**`
+              : runText;
+          })
+          .join("")
         : paragraph.textContent || "";
       const normalizedAlignment = ["left", "center", "right", "both"].includes(alignment)
         ? `[align=${alignment}]`
@@ -1015,8 +1015,8 @@ async function extractBggptXlsxText(buffer) {
   const sharedStringsXml = xmlFiles.get("xl/sharedStrings.xml");
   const sharedStrings = sharedStringsXml
     ? Array.from(
-        parseXml(sharedStringsXml).getElementsByTagNameNS(spreadsheetNamespace, "si"),
-      ).map((item) => item.textContent || "")
+      parseXml(sharedStringsXml).getElementsByTagNameNS(spreadsheetNamespace, "si"),
+    ).map((item) => item.textContent || "")
     : [];
 
   const worksheetNames = new Map();
@@ -1069,9 +1069,9 @@ async function extractBggptXlsxText(buffer) {
           const columnLetters = cell.getAttribute("r")?.match(/^[A-Z]+/i)?.[0];
           const columnIndex = columnLetters
             ? Array.from(columnLetters.toUpperCase()).reduce(
-                (value, letter) => value * 26 + letter.charCodeAt(0) - 64,
-                0,
-              ) - 1
+              (value, letter) => value * 26 + letter.charCodeAt(0) - 64,
+              0,
+            ) - 1
             : fallbackColumn;
           fallbackColumn = columnIndex + 1;
 
@@ -1666,9 +1666,8 @@ if (bggptForm && bggptInput && bggptMessages) {
         } catch (error) {
           const warningMessage = document.createElement("div");
           warningMessage.className = "agent-message error-message";
-          warningMessage.textContent = `Действието е подготвено, но прегледът за потвърждение не се зареди: ${
-            error instanceof Error ? error.message : "неизвестна грешка"
-          }`;
+          warningMessage.textContent = `Действието е подготвено, но прегледът за потвърждение не се зареди: ${error instanceof Error ? error.message : "неизвестна грешка"
+            }`;
           bggptMessages.append(warningMessage);
         }
       }
